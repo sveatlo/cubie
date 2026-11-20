@@ -46,7 +46,7 @@ class LakiTests(unittest.TestCase):
                 source = LAKI / entry.split("=", 1)[-1]
                 result = subprocess.run(
                     ["git", "check-ignore", "--no-index", "--quiet", str(source)],
-                    capture_output=True, text=True,
+                    capture_output=True, text=True, cwd=ROOT,
                 )
                 self.assertEqual(result.returncode, 1, f"Config source is ignored or cannot be checked: {source}")
 
@@ -115,10 +115,16 @@ class LakiTests(unittest.TestCase):
         self.assertEqual(env["GATEWAY_ALLOW_ALL_USERS"]["value"], "false")
         self.assertIn("cronjob", self.config["platform_toolsets"]["telegram"])
         self.assertEqual(self.config["model"], yaml.safe_load((ROOT / "instances/samwise/config.yaml").read_text())["model"])
-        soul = self.cm["data"]["SOUL.md"]
+        policy = self.cm["data"]["POLICY.md"]
         for boundary in ("confirmation boundary", "Never merge", "Never SSH", "camera imagery", "raw household-history store"):
-            self.assertIn(boundary, soul)
+            self.assertIn(boundary, policy)
         self.assertIn("read-only and suggestions-only", self.cm["data"]["daily-review.md"])
+
+    def test_profile_instruction_files_are_separate_and_mounted(self):
+        for filename in ("SOUL.md", "AGENTS.md", "POLICY.md"):
+            self.assertEqual(self.cm["data"][filename], (LAKI / filename).read_text())
+        for key in self.cm["data"]:
+            self.assertRegex(key, r"^[-._a-zA-Z0-9]+$")
 
     def test_operator_token_and_talos_mounts_only_reach_gateway(self):
         self.assertEqual(self.pod["serviceAccountName"], "hermes-laki")
