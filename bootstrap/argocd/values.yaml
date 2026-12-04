@@ -131,7 +131,7 @@ repoServer:
       name: helm-secrets-private-keys
   initContainers:
     - name: download-tools
-      image: alpine:3.24.4
+      image: alpine:3.25.0
       imagePullPolicy: IfNotPresent
       command: [sh, -euc]
       env:
