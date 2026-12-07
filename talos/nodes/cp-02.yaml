@@ -5,8 +5,6 @@ hostname: cubie-cp02
 auto: off
 ---
 machine:
-  nodeLabels:
-    workload.gitea-runner: "true"
   network:
     interfaces:
       - interface: ens18

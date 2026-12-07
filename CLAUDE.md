@@ -15,8 +15,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | Load Balancer | MetalLB | Layer 2 / ARP, homelab LAN |
 | Ingress | Traefik | Helm, HTTP→HTTPS redirect |
 | TLS | cert-manager + Let's Encrypt | DNS-01: Cloudflare per zone, Route53 as the fallback solver |
-| GitOps | ArgoCD | Self-managed, ApplicationSets, reads from Gitea |
-| Git + CI | Gitea + Gitea Actions | `git.${DOMAIN_4}`, LAN-only, SSH on :22 |
+| GitOps | ArgoCD | Self-managed, ApplicationSets, reads from GitHub |
 | Storage | NFS CSI driver | Single NFS server |
 | Database | CloudNativePG | Operator in infra, Clusters per-app |
 | Monitoring | kube-prometheus-stack | Prometheus + Grafana + AlertManager |
@@ -89,8 +88,6 @@ Key details:
 3. **`talosctl bootstrap` runs exactly once** — on cp-01 only, when etcd is first initialized.
 4. **`talos/configs/` is gitignored** — regenerate with `talos/scripts/gen-configs.sh` on demand.
 5. **Edit `.sops.yaml` before generating any secrets** — set your actual age public key.
-6. **Gitea has to come up before anything else can sync.** ArgoCD reads this repo from Gitea's in-cluster service, so on a cold boot nothing reconciles until the `gitea` app is healthy. Recover by bringing Gitea up by hand (`kubectl apply` its rendered manifests) rather than waiting on ArgoCD.
-7. **ArgoCD addresses Gitea by service, not by hostname.** `https://git.${DOMAIN_4}` resolves to the public address, so a pod reaching it leaves the network and comes back as a non-LAN source that the `lan-only` middleware rejects.
 
 ## Common Workflows
 
@@ -128,11 +125,11 @@ hack/kubeconfig.sh
 
 | Hostname | Role | IP | Node labels |
 |----------|------|----|-------------|
-| cubie-cp01 | control-plane + worker | 10.69.10.236 | `workload.gitea-runner` |
-| cubie-cp02 | control-plane + worker | 10.69.10.248 | `workload.gitea-runner` |
+| cubie-cp01 | control-plane + worker | 10.69.10.236 | |
+| cubie-cp02 | control-plane + worker | 10.69.10.248 | |
 | cubie-cp03 | control-plane + worker | 10.69.10.244 | |
 
-_Every node runs both roles (`allowSchedulingOnControlPlanes: true`). The two labelled nodes are where CI builds land; cp-03 is deliberately left out so a busy pipeline cannot starve the cluster._
+_Every node runs both roles (`allowSchedulingOnControlPlanes: true`)._
 
 ## Network & Domains
 
@@ -165,5 +162,4 @@ _Every node runs both roles (`allowSchedulingOnControlPlanes: true`). The two la
 | 2 | CNPG operator | Database operator CRDs needed by apps |
 | 2 | Node Feature Discovery | Auto-labels nodes with hardware features |
 | 3 | kube-prometheus-stack | Monitoring after infra is ready |
-| 3 | Gitea + Actions runners | Serves this repo to ArgoCD; also needs Authentik for sign-in. The runners ship in the same app, held back by an in-app wave because they crash-loop until Gitea answers their registration |
 | 3+ | Apps (authentik, etc.) | Workloads requiring the platform |
