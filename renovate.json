@@ -21,15 +21,6 @@
             ],
             "datasourceTemplate": "docker",
             "versioningTemplate": "docker"
-        },
-        {
-            "customType": "regex",
-            "description": "Track the Actions chart's Docker-in-Docker image",
-            "managerFilePatterns": ["/^kubernetes/apps/gitea/values-actions\\.yaml$/"],
-            "matchStrings": ["dind:[\\s\\S]*?\\n\\s+tag: (?<currentValue>[\\w.-]+)"],
-            "depNameTemplate": "docker",
-            "datasourceTemplate": "docker",
-            "versioningTemplate": "docker"
         }
     ],
     "automerge": false,
