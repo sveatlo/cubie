@@ -17,7 +17,7 @@ class HomeAssistantTests(unittest.TestCase):
     def test_tools_without_autonomous_ha_events(self):
         self.assertIn("homeassistant", self.config["plugins"]["enabled"])
         self.assertIs(self.config["platforms"]["homeassistant"]["enabled"], False)
-        self.assertEqual(self.config["approvals"]["mode"], "manual")
+        self.assertEqual(self.config["approvals"]["mode"], "smart")
         for mode in ("unattended_mode", "single_query_mode", "cron_mode"):
             self.assertEqual(self.config["approvals"][mode], "deny")
         for platform in ("telegram", "cli", "api_server"):

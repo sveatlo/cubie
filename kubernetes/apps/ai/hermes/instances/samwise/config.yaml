@@ -8,7 +8,7 @@ terminal:
   backend: local
   cwd: /opt/data/workspace
 approvals:
-  mode: manual
+  mode: smart
   unattended_mode: deny
   single_query_mode: deny
   cron_mode: deny
