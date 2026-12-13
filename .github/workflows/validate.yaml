@@ -91,8 +91,28 @@ jobs:
       - name: Build ${{ matrix.chart }}
         env:
           CHART: ${{ matrix.chart }}
-        # Render output is not needed in the logs; Helm/Kustomize errors remain visible.
-        run: kustomize build --enable-helm "$CHART" > /dev/null
+          # Charts whose values.schema.json $refs a remote URL. Helm >= 4.3.3
+          # (GHSA-93vf-7wpc-3qjq) rejects that, so skip schema validation for
+          # these only. immich 0.13.4: immich-app/immich-charts#428.
+          SCHEMA_REF_CHARTS: |
+            kubernetes/apps/immich
+        run: |
+          kustomize_args=(--enable-helm)
+          if grep -qxF "$CHART" <<< "$SCHEMA_REF_CHARTS"; then
+            wrapper="$RUNNER_TEMP/helm-skip-schema"
+            real_helm="$(command -v helm)"
+            cat > "$wrapper" <<EOF
+          #!/bin/sh
+          if [ "\$1" = template ]; then
+            exec "$real_helm" "\$@" --skip-schema-validation
+          fi
+          exec "$real_helm" "\$@"
+          EOF
+            chmod +x "$wrapper"
+            kustomize_args+=(--helm-command "$wrapper")
+          fi
+          # Render output is not needed in the logs; Helm/Kustomize errors remain visible.
+          kustomize build "${kustomize_args[@]}" "$CHART" > /dev/null
 
   validation:
     name: Validation
