@@ -1,0 +1,3 @@
+immich chart 0.13.4 values.schema.json $refs a remote URL that Helm >= 4.3.3 rejects.
+Upstream: https://github.com/immich-app/immich-charts/issues/428
+Delete this file once the chart inlines the schema.

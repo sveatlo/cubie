@@ -91,22 +91,19 @@ jobs:
       - name: Build ${{ matrix.chart }}
         env:
           CHART: ${{ matrix.chart }}
-          # Charts whose values.schema.json $refs a remote URL. Helm >= 4.3.3
-          # (GHSA-93vf-7wpc-3qjq) rejects that, so skip schema validation for
-          # these only. immich 0.13.4: immich-app/immich-charts#428.
-          SCHEMA_REF_CHARTS: |
-            kubernetes/apps/immich
         run: |
           kustomize_args=(--enable-helm)
-          if grep -qxF "$CHART" <<< "$SCHEMA_REF_CHARTS"; then
+          # A .skip-schema-validation marker means the chart's values.schema.json
+          # $refs a remote URL, which Helm >= 4.3.3 rejects (GHSA-93vf-7wpc-3qjq).
+          # ArgoCD's kustomize-envsubst CMP honours the same marker.
+          if [ -f "$CHART/.skip-schema-validation" ]; then
             wrapper="$RUNNER_TEMP/helm-skip-schema"
-            real_helm="$(command -v helm)"
-            cat > "$wrapper" <<EOF
+            cat > "$wrapper" <<'EOF'
           #!/bin/sh
-          if [ "\$1" = template ]; then
-            exec "$real_helm" "\$@" --skip-schema-validation
+          if [ "$1" = template ]; then
+            exec helm "$@" --skip-schema-validation
           fi
-          exec "$real_helm" "\$@"
+          exec helm "$@"
           EOF
             chmod +x "$wrapper"
             kustomize_args+=(--helm-command "$wrapper")
