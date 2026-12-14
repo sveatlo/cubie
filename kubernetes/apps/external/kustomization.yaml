@@ -8,3 +8,4 @@ resources:
   - config/nas.yaml
   - config/invoice-ninja.yaml
   - config/jellyfin.yaml
+  - config/mailcow.yaml
