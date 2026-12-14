@@ -18,8 +18,11 @@ helmCharts:
     valuesFile: ollama-values.yaml
     includeCRDs: true
 
+  # Temporary: helm.openwebui.com serves an empty index.yaml (open-webui/helm-charts#469).
+  # The gh-pages branch is intact and chart URLs in the index are relative.
+  # Revert to https://helm.openwebui.com once upstream is fixed.
   - name: open-webui
-    repo: https://open-webui.github.io/helm-charts
+    repo: https://raw.githubusercontent.com/open-webui/helm-charts/gh-pages
     version: "19.0.0"
     releaseName: ai
     namespace: ai
