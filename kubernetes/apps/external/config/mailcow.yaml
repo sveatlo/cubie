@@ -6,7 +6,7 @@ metadata:
   namespace: external
 spec:
   type: ExternalName
-  externalName: 10.69.0.150
+  externalName: 10.69.10.150
   ports:
     - port: 8443
 ---
