@@ -26,6 +26,18 @@ blueprints:
   configMaps:
     - authentik-blueprint-hermes-samwise
     - authentik-blueprint-snapotter
+    - authentik-blueprint-mailcow-ldap
+
+worker:
+  volumes:
+    - name: mailcow-ldaps
+      secret:
+        secretName: mailcow-ldaps
+        optional: true
+  volumeMounts:
+    - name: mailcow-ldaps
+      mountPath: /certs/mailcow-ldaps
+      readOnly: true
 
 authentik:
   general:
