@@ -1,0 +1,28 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mailcow-ldaps-frontend
+data:
+  haproxy.cfg: |
+    defaults
+      mode tcp
+      timeout connect 5s
+      timeout client 1m
+      timeout server 1m
+
+    frontend ldaps
+      bind :1636
+      tcp-request connection reject unless { src 10.69.10.150/32 }
+      default_backend outpost
+
+    backend outpost
+      # Verify the backend on separate connections so client TLS stays end to end.
+      default-server check check-ssl verify required ca-file /etc/ssl/certs/ca-certificates.crt init-state fully-down rise 1 fall 1
+      server authentik 127.0.0.1:6636 check-sni ldap-mailcow.${DOMAIN_0} verifyhost ldap-mailcow.${DOMAIN_0}
+  listeners.yml: |
+    listen:
+      ldap: []
+      ldaps:
+        - "127.0.0.1:6636"
+      metrics: []

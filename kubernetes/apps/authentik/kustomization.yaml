@@ -15,3 +15,7 @@ resources:
   - config/cnpg-cluster.yaml
   - config/blueprint-hermes-samwise.yaml
   - config/blueprint-snapotter.yaml
+  - config/blueprint-mailcow-ldap.yaml
+  - config/mailcow-ldaps-certificate.yaml
+  - config/mailcow-ldaps-frontend.yaml
+  - config/mailcow-ldaps-service.yaml
