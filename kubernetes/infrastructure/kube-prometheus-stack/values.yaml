@@ -147,10 +147,10 @@ alertmanager:
   tplConfig: true
   stringConfig: |
     global:
-      smtp_smarthost: "mail-eu.smtp2go.com:587"
+      smtp_smarthost: "mail.${DOMAIN_0}:465"
       smtp_from: "alertmanager@${DOMAIN_0}"
       smtp_auth_username: "alertmanager@${DOMAIN_0}"
-      smtp_auth_password_file: /etc/alertmanager/secrets/alertmanager-smtp-password/smtp-password
+      smtp_auth_password_file: /etc/alertmanager/secrets/alertmanager-smtp-password/mailcow-smtp-password
       smtp_require_tls: true
 
     route:
