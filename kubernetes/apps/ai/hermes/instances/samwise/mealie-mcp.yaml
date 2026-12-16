@@ -8,7 +8,7 @@ spec:
       initContainers:
         - name: mealie-mcp
           restartPolicy: Always
-          image: ghcr.io/djwmarcx/better-mealie-mcp:3.32.0@sha256:4802551bc8215f13803863ae67a985d2351d635555af4355e0f2c05d4eefaad9
+          image: ghcr.io/djwmarcx/better-mealie-mcp:3.33.0@sha256:d9c4772a84919d528271f597b5ee8827bf58d9651855f513ed515dead6367236
           args: [--http, "8000"]
           env:
             - name: MCP_HOST
