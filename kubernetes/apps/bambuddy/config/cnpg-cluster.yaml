@@ -1,0 +1,18 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: bambuddy-db
+  namespace: bambuddy
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:17.11
+  storage:
+    size: 5Gi
+    storageClass: nfs
+  bootstrap:
+    initdb:
+      database: bambuddy
+      owner: bambuddy
+      encoding: UTF8
+      localeCType: C
+      localeCollate: C
