@@ -12,7 +12,7 @@ patches:
 helmCharts:
   - name: ollama
     repo: https://otwld.github.io/ollama-helm
-    version: "1.97.0"
+    version: "1.98.0"
     releaseName: ollama
     namespace: ai
     valuesFile: ollama-values.yaml
@@ -23,7 +23,7 @@ helmCharts:
   # Revert to https://helm.openwebui.com once upstream is fixed.
   - name: open-webui
     repo: https://raw.githubusercontent.com/open-webui/helm-charts/gh-pages
-    version: "19.0.0"
+    version: "19.3.0"
     releaseName: ai
     namespace: ai
     valuesFile: open-webui-values.yaml
