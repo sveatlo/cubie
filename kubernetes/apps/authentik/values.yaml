@@ -21,11 +21,17 @@ global:
         secretKeyRef:
           name: snapotter-oidc
           key: client-secret
+    - name: AUTHENTIK_BAMBUDDY_CLIENT_SECRET
+      valueFrom:
+        secretKeyRef:
+          name: bambuddy-oidc
+          key: client-secret
 
 blueprints:
   configMaps:
     - authentik-blueprint-hermes-samwise
     - authentik-blueprint-snapotter
+    - authentik-blueprint-bambuddy
 
 authentik:
   general:

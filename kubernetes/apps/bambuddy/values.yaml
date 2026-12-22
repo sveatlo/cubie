@@ -27,6 +27,20 @@ controllers:
           DATABASE_URL:
             dependsOn: DB_PASSWORD
             value: postgresql+asyncpg://bambuddy:$(DB_PASSWORD)@bambuddy-db-rw:5432/bambuddy
+          # OIDC redirects and notification links are built from this URL.
+          APP_URL: https://bambuddy.${DOMAIN_0}
+          BAMBUDDY_OIDC_NAME: Mirkwood Auth
+          BAMBUDDY_OIDC_ISSUER_URL: https://auth.${DOMAIN_0}/application/o/bambuddy/
+          BAMBUDDY_OIDC_CLIENT_ID: bambuddy
+          BAMBUDDY_OIDC_CLIENT_SECRET:
+            valueFrom:
+              secretKeyRef:
+                name: bambuddy-oidc
+                key: client-secret
+          BAMBUDDY_OIDC_AUTO_CREATE_USERS: "true"
+          # A mapped default lets group sync remove it from admins who are not in app_bambuddy.
+          BAMBUDDY_OIDC_DEFAULT_GROUP: Operators
+          BAMBUDDY_OIDC_GROUP_MAPPING: '{"app_bambuddy": "Operators", "app_bambuddy_admins": "Administrators"}'
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
