@@ -29,6 +29,7 @@ controllers:
             value: postgresql+asyncpg://bambuddy:$(DB_PASSWORD)@bambuddy-db-rw:5432/bambuddy
           # OIDC redirects and notification links are built from this URL.
           APP_URL: https://bambuddy.${DOMAIN_0}
+          BAMBU_STUDIO_API_URL: http://localhost:3001
           BAMBUDDY_OIDC_NAME: Mirkwood Auth
           BAMBUDDY_OIDC_ISSUER_URL: https://auth.${DOMAIN_0}/application/o/bambuddy/
           BAMBUDDY_OIDC_CLIENT_ID: bambuddy
@@ -74,6 +75,37 @@ controllers:
               timeoutSeconds: 4
               periodSeconds: 5
               failureThreshold: 1
+      # The slicer API has no authentication, so it only listens inside the pod.
+      slicer:
+        image:
+          repository: ghcr.io/maziggy/bambu-studio-api
+          tag: bambuddy-1.4.0
+        env:
+          PORT: "3001"
+          NODE_ENV: production
+          HOME: /tmp
+          MAX_MODEL_UPLOAD_MB: "512"
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            memory: 4Gi
+        probes:
+          liveness: &slicer-health
+            enabled: true
+            custom: true
+            spec:
+              httpGet:
+                path: /health
+                port: 3001
+              periodSeconds: 30
+              timeoutSeconds: 5
+          readiness: *slicer-health
 
 service:
   bambuddy:
@@ -105,5 +137,22 @@ persistence:
     storageClass: nfs
     accessMode: ReadWriteOnce
     size: 20Gi
-    globalMounts:
-      - path: /app/data
+    advancedMounts:
+      bambuddy:
+        app:
+          - path: /app/data
+  # Bambuddy sends the model and profiles with every slice, so the slicer keeps no state.
+  slicer-data:
+    type: emptyDir
+    sizeLimit: 1Gi
+    advancedMounts:
+      bambuddy:
+        slicer:
+          - path: /app/data
+  slicer-tmp:
+    type: emptyDir
+    sizeLimit: 10Gi
+    advancedMounts:
+      bambuddy:
+        slicer:
+          - path: /tmp
