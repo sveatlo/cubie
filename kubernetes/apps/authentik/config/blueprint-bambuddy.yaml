@@ -1,0 +1,78 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: authentik-blueprint-bambuddy
+  namespace: authentik
+data:
+  bambuddy.yaml: |
+    version: 1
+    metadata:
+      name: bambuddy
+    entries:
+      - model: authentik_core.group
+        id: group-app-bambuddy
+        state: present
+        identifiers:
+          name: app_bambuddy
+
+      - model: authentik_core.group
+        id: group-app-bambuddy-admins
+        state: present
+        identifiers:
+          name: app_bambuddy_admins
+
+      - model: authentik_providers_oauth2.oauth2provider
+        id: bambuddy-provider
+        state: present
+        identifiers:
+          name: bambuddy
+        attrs:
+          name: bambuddy
+          client_type: confidential
+          client_id: bambuddy
+          client_secret: !Env AUTHENTIK_BAMBUDDY_CLIENT_SECRET
+          grant_types:
+            - authorization_code
+            - refresh_token
+          authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+          invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+          signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+          redirect_uris:
+            - url: https://bambuddy.${DOMAIN_0}/api/v1/auth/oidc/callback
+              matching_mode: strict
+          # The profile scope carries the groups claim Bambuddy maps to its own groups.
+          property_mappings:
+            - !Find [authentik_providers_oauth2.scopemapping, [scope_name, openid]]
+            - !Find [authentik_providers_oauth2.scopemapping, [scope_name, email]]
+            - !Find [authentik_providers_oauth2.scopemapping, [scope_name, profile]]
+
+      - model: authentik_core.application
+        id: bambuddy-application
+        state: present
+        identifiers:
+          slug: bambuddy
+        attrs:
+          name: Bambuddy
+          slug: bambuddy
+          provider: !KeyOf bambuddy-provider
+          meta_launch_url: https://bambuddy.${DOMAIN_0}/
+          # Either group grants access; admins need not also join app_bambuddy.
+          policy_engine_mode: any
+
+      - model: authentik_policies.policybinding
+        state: present
+        identifiers:
+          target: !KeyOf bambuddy-application
+          group: !KeyOf group-app-bambuddy
+          order: 0
+        attrs:
+          enabled: true
+
+      - model: authentik_policies.policybinding
+        state: present
+        identifiers:
+          target: !KeyOf bambuddy-application
+          group: !KeyOf group-app-bambuddy-admins
+          order: 1
+        attrs:
+          enabled: true
