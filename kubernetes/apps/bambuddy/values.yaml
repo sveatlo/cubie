@@ -15,7 +15,7 @@ controllers:
       app:
         image:
           repository: ghcr.io/maziggy/bambuddy
-          tag: "1.4.0"
+          tag: "1.4.1"
         env:
           TZ: Europe/Prague
           LOG_DIR: /app/data/logs
@@ -79,7 +79,7 @@ controllers:
       slicer:
         image:
           repository: ghcr.io/maziggy/bambu-studio-api
-          tag: bambuddy-1.4.0
+          tag: bambuddy-1.4.1
         env:
           PORT: "3001"
           NODE_ENV: production
