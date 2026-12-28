@@ -39,6 +39,17 @@ valkey:
       storageClass: nfs
 
 server:
+  persistence:
+    camera-immich:
+      type: custom
+      volumeSpec:
+        nfs:
+          server: 10.69.10.3
+          path: /mnt/tank/home/sveatlo/Pictures/camera-immich
+          readOnly: true
+      globalMounts:
+        - path: /mnt/camera-immich
+          readOnly: true
   ingress:
     main:
       enabled: true
