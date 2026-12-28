@@ -8,6 +8,8 @@ controllers:
   main:
     containers:
       main:
+        image:
+          tag: v4.0.1
         env:
           DB_HOSTNAME: immich-db-rw
           DB_PORT: "5432"
@@ -39,6 +41,9 @@ valkey:
       storageClass: nfs
 
 server:
+  controllers:
+    main:
+      strategy: Recreate
   persistence:
     camera-immich:
       type: custom
