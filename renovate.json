@@ -34,6 +34,13 @@
             "automerge": true
         },
         {
+            "description": "Review Camofox image changes against Hermes startup before merging",
+            "matchDatasources": ["docker"],
+            "matchPackageNames": ["ghcr.io/jo-inc/camofox-browser"],
+            "groupName": "camofox-browser",
+            "automerge": false
+        },
+        {
             "description": "Track Mealie MCP releases and same-version revision builds",
             "matchPackageNames": ["ghcr.io/djwmarcx/better-mealie-mcp"],
             "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)(?:-r(?<build>\\d+))?$"
