@@ -33,7 +33,7 @@ class InstanceTests(unittest.TestCase):
         self.assertNotIn("serviceAccountName", pod)
         self.assertEqual([c["name"] for c in pod["containers"]], ["gateway"])
         self.assertFalse(any(r["kind"] in ("ClusterRoleBinding", "RoleBinding", "ServiceAccount") for r in self.resources))
-        self.assertEqual({v["name"] for v in pod["volumes"]}, {"data", "config", "managed-env", "mealie-tmp", "browser-binary", "browser-data", "browser-tmp", "browser-shm"})
+        self.assertEqual({v["name"] for v in pod["volumes"]}, {"data", "config", "managed-env", "mealie-tmp", "browser-data", "browser-tmp", "browser-shm"})
         gateway = pod["containers"][0]
         self.assertNotIn("command", gateway)
         self.assertEqual(gateway["args"], ["gateway", "run"])
@@ -108,7 +108,7 @@ class InstanceTests(unittest.TestCase):
         self.assertNotIn("MEALIE_INCLUDE_TAGS", env)
         self.assertNotIn("MEALIE_EXCLUDE_TAGS", env)
         base = next(r for r in render(ROOT / "base") if r["kind"] == "Deployment")
-        self.assertEqual([c["name"] for c in base["spec"]["template"]["spec"]["initContainers"]], ["browser-binary", "camofox", "configure"])
+        self.assertEqual([c["name"] for c in base["spec"]["template"]["spec"]["initContainers"]], ["camofox", "configure"])
         for resource in self.resources:
             if resource["kind"] == "Service" and resource["metadata"]["name"] == "hermes-samwise-dashboard":
                 self.assertEqual([p["port"] for p in resource["spec"]["ports"]], [9119])

@@ -20,10 +20,23 @@ jobs:
     timeout-minutes: 5
     outputs:
       charts: ${{ steps.find.outputs.charts }}
+      camofox: ${{ steps.browser.outputs.changed }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 2
+
+      - name: Check for browser runtime changes
+        id: browser
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if git diff --quiet "$BASE" HEAD -- kubernetes/apps/ai/hermes/ hack/check-camofox.* .github/workflows/validate.yaml renovate.json; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Find kustomizations with helmCharts
         id: find
@@ -111,10 +124,29 @@ jobs:
           # Render output is not needed in the logs; Helm/Kustomize errors remain visible.
           kustomize build "${kustomize_args[@]}" "$CHART" > /dev/null
 
+  camofox-smoke:
+    name: Camofox runtime and persistence
+    needs: discover
+    if: needs.discover.outputs.camofox == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Test the rendered Hermes browser
+        run: |
+          python3 -m venv "$RUNNER_TEMP/browser"
+          source "$RUNNER_TEMP/browser/bin/activate"
+          pip install PyYAML==6.0.3
+          python -m unittest discover -s kubernetes/apps/ai/hermes -p test_browser.py
+          python hack/check-camofox.py
+
   validation:
     name: Validation
     if: ${{ always() }}
-    needs: [discover, helm-schema]
+    needs: [discover, helm-schema, camofox-smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -122,6 +154,13 @@ jobs:
         env:
           DISCOVER_RESULT: ${{ needs.discover.result }}
           HELM_RESULT: ${{ needs.helm-schema.result }}
+          BROWSER_CHANGED: ${{ needs.discover.outputs.camofox }}
+          BROWSER_RESULT: ${{ needs.camofox-smoke.result }}
         run: |
           test "$DISCOVER_RESULT" = success
           test "$HELM_RESULT" = success
+          if [ "$BROWSER_CHANGED" = false ]; then
+            test "$BROWSER_RESULT" = skipped
+          else
+            test "$BROWSER_RESULT" = success
+          fi
