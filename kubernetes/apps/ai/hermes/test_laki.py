@@ -103,7 +103,7 @@ class LakiTests(unittest.TestCase):
         self.assertFalse(self.config["platforms"]["homeassistant"]["enabled"])
         self.assertEqual(set(self.config["platforms"]), {"homeassistant"})
         self.assertEqual({c["name"] for c in self.pod["initContainers"]},
-                         {"browser-binary", "camofox", "configure", "operator-configure"})
+                         {"camofox", "configure", "operator-configure"})
         self.assertEqual([c["name"] for c in self.pod["containers"]], ["gateway"])
 
     def test_smart_approvals_and_owner_only_default(self):

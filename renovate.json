@@ -34,11 +34,12 @@
             "automerge": true
         },
         {
-            "description": "Review Camofox image changes against Hermes startup before merging",
+            "description": "Keep browser runtime failures separate from other non-major updates",
             "matchDatasources": ["docker"],
             "matchPackageNames": ["ghcr.io/jo-inc/camofox-browser"],
+            "matchUpdateTypes": ["minor", "patch", "digest"],
             "groupName": "camofox-browser",
-            "automerge": false
+            "groupSlug": "camofox-browser"
         },
         {
             "description": "Track Mealie MCP releases and same-version revision builds",

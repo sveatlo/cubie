@@ -80,36 +80,20 @@ spec:
         fsGroup: 10000
       terminationGracePeriodSeconds: 60
       initContainers:
-        - name: browser-binary
-          image: &browserImage ghcr.io/jo-inc/camofox-browser:1.19.0@sha256:49f8e02f9fb0e191b406845482745efc72f835db06789e3a34e77a6ff1497046
-          command: [cp, -R, /root/.cache/camoufox/., /browser/]
-          securityContext:
-            runAsUser: 0
-            runAsGroup: 10000
-            readOnlyRootFilesystem: true
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: [ALL]
-            seccompProfile:
-              type: RuntimeDefault
-          resources:
-            requests:
-              cpu: 100m
-              memory: 64Mi
-            limits:
-              memory: 256Mi
-          volumeMounts:
-            - name: browser-binary
-              mountPath: /browser
         - name: camofox
           restartPolicy: Always
-          image: *browserImage
-          command: [node, --max-old-space-size=256, server.js]
+          image: ghcr.io/jo-inc/camofox-browser:1.20.0@sha256:419a8b16522e2d043a2f55e49795b7119ccf4b1697840fc8189032a316a19b58
+          command:
+            - sh
+            - -ec
+            - |
+              # Keep the bundled fingerprint model visible when fontconfig writes to /tmp.
+              export CAMOUFOX_FPGEN_DATA="${CAMOUFOX_FPGEN_DATA:-${XDG_CACHE_HOME:?}/camoufox/fpgen}"
+              export XDG_CACHE_HOME=/tmp/cache
+              exec node --max-old-space-size=256 server.js
           env:
             - name: HOME
               value: /data
-            - name: CAMOUFOX_EXECUTABLE
-              value: /browser/camoufox-bin
             - name: CAMOFOX_BIND_HOST
               value: 127.0.0.1
             - name: CAMOFOX_PROFILE_DIR
@@ -156,9 +140,6 @@ spec:
             limits:
               memory: 2Gi
           volumeMounts:
-            - name: browser-binary
-              mountPath: /browser
-              readOnly: true
             - name: browser-data
               mountPath: /data
             - name: browser-tmp
@@ -274,9 +255,6 @@ spec:
                   name: hermes-homeassistant
               - secret:
                   name: hermes-api
-        - name: browser-binary
-          emptyDir:
-            sizeLimit: 2Gi
         - name: browser-data
           persistentVolumeClaim:
             claimName: hermes-browser

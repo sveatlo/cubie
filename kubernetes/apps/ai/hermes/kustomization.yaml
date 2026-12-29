@@ -19,7 +19,6 @@ patches:
             volumes:
               - name: managed-env
               - name: mealie-tmp
-              - name: browser-binary
               - name: browser-data
                 persistentVolumeClaim:
                   claimName: hermes-samwise-browser

@@ -24,17 +24,23 @@ class BrowserTests(unittest.TestCase):
         sidecar = next(c for c in self.pod["initContainers"] if c["name"] == "camofox")
         self.assertEqual(sidecar["restartPolicy"], "Always")
         self.assertRegex(sidecar["image"], r"^ghcr\.io/jo-inc/camofox-browser:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$")
-        self.assertEqual(sidecar["command"][0], "node")
+        self.assertNotIn("browser-binary", {c["name"] for c in self.pod["initContainers"]})
+        self.assertNotIn("camoufox-bin", yaml.safe_dump(sidecar))
+        self.assertEqual(sidecar["securityContext"]["runAsUser"], 10000)
+        self.assertEqual(sidecar["securityContext"]["runAsGroup"], 10000)
+        self.assertFalse(sidecar["securityContext"]["allowPrivilegeEscalation"])
+        self.assertEqual(sidecar["securityContext"]["capabilities"]["drop"], ["ALL"])
         self.assertTrue(sidecar["securityContext"]["runAsNonRoot"])
         self.assertTrue(sidecar["securityContext"]["readOnlyRootFilesystem"])
         self.assertNotIn("envFrom", sidecar)
         env = {e["name"]: e["value"] for e in sidecar["env"]}
+        self.assertNotIn("CAMOUFOX_EXECUTABLE", env)
         self.assertEqual(env["CAMOFOX_BIND_HOST"], "127.0.0.1")
         self.assertEqual(env["VNC_RFB_BIND"], "127.0.0.1")
         self.assertEqual(env["CAMOFOX_PROFILE_DIR"], "/data/profiles")
         self.assertEqual(env["CAMOFOX_CRASH_REPORT_ENABLED"], "false")
         self.assertEqual({v["name"] for v in sidecar["volumeMounts"]}, {
-            "browser-data", "browser-binary", "browser-tmp", "browser-shm",
+            "browser-data", "browser-tmp", "browser-shm",
         })
         volumes = {v["name"]: v for v in self.pod["volumes"]}
         self.assertEqual(volumes["browser-data"]["persistentVolumeClaim"]["claimName"], "hermes-samwise-browser")
