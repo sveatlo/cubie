@@ -7,7 +7,7 @@ Vaultwarden is public at `https://vault.${DOMAIN_0}`. Members of the Authentik `
 1. Point `vault.${DOMAIN_0}` at the same public ingress as the other public apps. From outside the LAN, confirm that Traefik serves a valid certificate for the new host.
 2. Wait for Argo CD to create the `vaultwarden` namespace. Generate one random OIDC client secret and store it in an approved secret store. Apply it as `vaultwarden-oidc`, key `client-secret`, in **both** `authentik` and `vaultwarden`, using the [repository's SOPS workflow](../../../CLAUDE.md#add--rotate-a-secret). Don't commit plaintext. Vaultwarden won't start without its copy; the Authentik worker can start without its copy, but the Vaultwarden blueprint won't apply.
 3. Restart the `authentik-worker` deployment so it reads the new Secret. In the Authentik admin UI, apply the `vaultwarden` blueprint and confirm it is successful. Rotate the two copies together; restart Vaultwarden and the worker and reapply the blueprint after rotation.
-4. In Authentik, add only the approved users to `app_vaultwarden`. For each user, verify their current email and set the user attribute `vaultwarden_verified_email` to that exact address. If their address changes, review the new address before updating the attribute. Don't grant users permission to edit this attribute.
+4. In Authentik, add only the approved users to `app_vaultwarden`. Vaultwarden uses their existing Authentik account email and treats it as verified. No extra profile attribute is needed.
 
 ## Verify after deployment
 

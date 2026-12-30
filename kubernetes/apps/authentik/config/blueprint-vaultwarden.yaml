@@ -20,13 +20,11 @@ data:
           name: Vaultwarden verified email
         attrs:
           scope_name: vaultwarden_email
-          description: Administrator-verified email address for Vaultwarden
+          description: Vaultwarden trusts Authentik account email addresses as verified
           expression: |
-            email = request.user.email
-            verified_email = request.user.attributes.get("vaultwarden_verified_email")
             return {
-                "email": email,
-                "email_verified": bool(email and email == verified_email),
+                "email": request.user.email,
+                "email_verified": True,
             }
 
       - model: authentik_providers_oauth2.oauth2provider
