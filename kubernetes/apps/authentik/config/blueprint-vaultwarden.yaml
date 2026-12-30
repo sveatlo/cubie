@@ -1,0 +1,71 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: authentik-blueprint-vaultwarden
+  namespace: authentik
+data:
+  vaultwarden.yaml: |
+    version: 1
+    metadata:
+      name: vaultwarden
+    entries:
+      - model: authentik_core.group
+        id: group-app-vaultwarden
+        identifiers:
+          name: app_vaultwarden
+
+      - model: authentik_providers_oauth2.scopemapping
+        id: vaultwarden-email
+        identifiers:
+          name: Vaultwarden verified email
+        attrs:
+          scope_name: vaultwarden_email
+          description: Administrator-verified email address for Vaultwarden
+          expression: |
+            email = request.user.email
+            verified_email = request.user.attributes.get("vaultwarden_verified_email")
+            return {
+                "email": email,
+                "email_verified": bool(email and email == verified_email),
+            }
+
+      - model: authentik_providers_oauth2.oauth2provider
+        id: vaultwarden-provider
+        identifiers:
+          name: vaultwarden
+        attrs:
+          client_type: confidential
+          client_id: vaultwarden
+          client_secret: !Env AUTHENTIK_VAULTWARDEN_CLIENT_SECRET
+          grant_types:
+            - authorization_code
+            - refresh_token
+          issuer_mode: per_provider
+          authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+          invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+          signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+          redirect_uris:
+            - url: https://vault.${DOMAIN_0}/identity/connect/oidc-signin
+              matching_mode: strict
+          property_mappings:
+            - !Find [authentik_providers_oauth2.scopemapping, [scope_name, openid]]
+            - !Find [authentik_providers_oauth2.scopemapping, [scope_name, profile]]
+            - !Find [authentik_providers_oauth2.scopemapping, [scope_name, offline_access]]
+            - !KeyOf vaultwarden-email
+
+      - model: authentik_core.application
+        id: vaultwarden-application
+        identifiers:
+          slug: vaultwarden
+        attrs:
+          name: Vaultwarden
+          provider: !KeyOf vaultwarden-provider
+          meta_launch_url: https://vault.${DOMAIN_0}/
+
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf vaultwarden-application
+          group: !KeyOf group-app-vaultwarden
+          order: 0
+        attrs:
+          enabled: true
