@@ -32,6 +32,16 @@ blueprints:
     - authentik-blueprint-hermes-samwise
     - authentik-blueprint-snapotter
     - authentik-blueprint-bambuddy
+    - authentik-blueprint-vaultwarden
+
+worker:
+  env:
+    - name: AUTHENTIK_VAULTWARDEN_CLIENT_SECRET
+      valueFrom:
+        secretKeyRef:
+          name: vaultwarden-oidc
+          key: client-secret
+          optional: true
 
 authentik:
   general:

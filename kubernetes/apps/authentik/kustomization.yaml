@@ -16,3 +16,4 @@ resources:
   - config/blueprint-hermes-samwise.yaml
   - config/blueprint-snapotter.yaml
   - config/blueprint-bambuddy.yaml
+  - config/blueprint-vaultwarden.yaml
