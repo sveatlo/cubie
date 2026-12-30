@@ -11,8 +11,9 @@ Vaultwarden is public at `https://vault.${DOMAIN_0}`. Members of the Authentik `
 
 ## Verify after deployment
 
+- Confirm Vaultwarden starts and can write to `/data` as UID/GID `1000`. If it fails to create its keys or temporary files, check the NFS directory ownership and permissions; don't run Vaultwarden as root to fix it.
 - From an external network, confirm `/alive` succeeds and `/admin` returns 404. Confirm the Authentik discovery document at `https://auth.${DOMAIN_0}/application/o/vaultwarden/.well-known/openid-configuration` reports the issuer with a trailing `/`.
-- Sign in as an approved user in the web vault. Set a master password, then configure a Bitwarden client to use the self-hosted URL and sign in via SSO. If the client asks for an organization identifier, enter `vaultwarden`. Create a test item and check that it syncs between the client and the web vault.
+- Sign in as an approved user in the web vault. Set a master password, then configure a Bitwarden client to use the self-hosted URL and sign in via SSO. If the client asks for an organization identifier, enter `vaultwarden`. Create a test item and check that it syncs between the client and the web vault. Add and download a disposable attachment to verify writes and reads on `/data`, then delete the test item.
 - Try SSO in a separate session with a valid Authentik account outside `app_vaultwarden`; it must be denied. Try direct master-password sign-in for an enrolled account; it must also be denied.
 - After the next `pg-dumps` run, confirm the job logs contain `ok   vaultwarden/vaultwarden-db` and the dated SQL dump exists under `vaultwarden/vaultwarden-db/` in the dump share.
 
