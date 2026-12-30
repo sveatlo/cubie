@@ -1,0 +1,18 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: vaultwarden-db
+  namespace: vaultwarden
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:17.11
+  storage:
+    size: 5Gi
+    storageClass: nfs
+  bootstrap:
+    initdb:
+      database: vaultwarden
+      owner: vaultwarden
+      encoding: UTF8
+      localeCType: C
+      localeCollate: C
