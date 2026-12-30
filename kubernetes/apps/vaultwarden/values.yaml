@@ -1,0 +1,107 @@
+defaultPodOptions:
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+
+controllers:
+  vaultwarden:
+    strategy: Recreate
+    containers:
+      app:
+        image:
+          repository: docker.io/vaultwarden/server
+          tag: "1.38.0"
+        env:
+          ROCKET_PORT: "8080"
+          DOMAIN: https://vault.${DOMAIN_0}
+          DATABASE_URL:
+            valueFrom:
+              secretKeyRef:
+                name: vaultwarden-db-app
+                key: uri
+          SIGNUPS_ALLOWED: "false"
+          INVITATIONS_ALLOWED: "false"
+          ORG_CREATION_USERS: none
+          DISABLE_ADMIN_TOKEN: "false"
+          SSO_ENABLED: "true"
+          SSO_ONLY: "true"
+          SSO_SIGNUPS_ALLOWED: "true"
+          SSO_SIGNUPS_MATCH_EMAIL: "false"
+          SSO_ALLOW_UNKNOWN_EMAIL_VERIFICATION: "false"
+          SSO_PKCE: "true"
+          SSO_TRUSTED_DEVICE_ENCRYPTION: "false"
+          SSO_AUTHORITY: https://auth.${DOMAIN_0}/application/o/vaultwarden/
+          SSO_SCOPES: profile offline_access vaultwarden_email
+          SSO_CLIENT_ID: vaultwarden
+          SSO_CLIENT_SECRET:
+            valueFrom:
+              secretKeyRef:
+                name: vaultwarden-oidc
+                key: client-secret
+        resources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+        probes:
+          startup:
+            enabled: true
+            custom: true
+            spec:
+              httpGet: &alive
+                path: /alive
+                port: 8080
+              failureThreshold: 30
+              periodSeconds: 5
+          readiness:
+            enabled: true
+            custom: true
+            spec:
+              httpGet: *alive
+          liveness:
+            enabled: true
+            custom: true
+            spec:
+              httpGet: *alive
+
+service:
+  vaultwarden:
+    controller: vaultwarden
+    ports:
+      http:
+        port: 8080
+
+ingress:
+  vaultwarden:
+    enabled: true
+    className: traefik
+    annotations:
+      traefik.ingress.kubernetes.io/router.entrypoints: websecure
+      traefik.ingress.kubernetes.io/router.tls: "true"
+    hosts:
+      - host: vault.${DOMAIN_0}
+        paths:
+          - path: /
+            pathType: Prefix
+            service:
+              identifier: vaultwarden
+              port: http
+
+persistence:
+  data:
+    enabled: true
+    storageClass: nfs
+    accessMode: ReadWriteOnce
+    size: 5Gi
+    globalMounts:
+      - path: /data
