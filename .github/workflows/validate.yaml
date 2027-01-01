@@ -22,7 +22,7 @@ jobs:
       charts: ${{ steps.find.outputs.charts }}
       camofox: ${{ steps.browser.outputs.changed }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           fetch-depth: 2
@@ -67,7 +67,7 @@ jobs:
       matrix:
         chart: ${{ fromJson(needs.discover.outputs.charts) }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -131,7 +131,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
