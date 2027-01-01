@@ -20,7 +20,7 @@ helmCharts:
 
   - name: open-webui
     repo: https://helm.openwebui.com
-    version: "19.3.0"
+    version: "20.2.1"
     releaseName: ai
     namespace: ai
     valuesFile: open-webui-values.yaml
