@@ -1,6 +1,6 @@
 # Immich Partner Sync rollout
 
-The `immich` app includes a NetworkPolicy, a suspended `--apply` CronJob, and a dedicated journal claim. Argo updates the template and creates the claim on merge. It does not run a Job or install the separately managed apply Secret. The job has no Kubernetes API token and does not mount the Immich library.
+The `immich` app includes a NetworkPolicy, an enabled `--apply` CronJob, and a dedicated journal claim. On merge, Argo creates the claim and enables real sync every five minutes. A missed run can start immediately. Argo does not install the separately managed apply Secret. The job has no Kubernetes API token and does not mount the Immich library.
 
 The job uses `ghcr.io/sveatlo/immich-partner-sync:0.2.1@sha256:a04cf89d09d4e0729c2ca70a55dadf542639b17425a121b460ef39a23ed24270` ([release source](https://github.com/sveatlo/immich-partner-sync/tree/05a84591b86b41fc8167547836ffd657ecc122df)). Both containers use this digest. The job selects each private album by its configured ID. The albums can have different names; neither needs to be called `Send`.
 
@@ -50,23 +50,12 @@ PY
 
 The only render changes should be the CronJob and one new PVC. The NetworkPolicy, server, and library storage stay unchanged.
 
-## Before the first real sync
+## Go live
 
-1. Confirm Argo is synced, the CronJob is suspended, and there are no active sync Jobs or pending, running, or terminating sync Pods. Check that the job still targets the expected Immich Service. NetworkPolicy enforcement on Cubie has not been demonstrated; do not rely on the policy to isolate the credentials.
-2. Confirm `immich-partner-sync-journal` is Bound to a PV with the `Retain` reclaim policy and a matching claim UID. Record that UID. The claim uses NFS at the operator's direction. [SQLite's NFS guidance](https://www.sqlite.org/useovernet.html) describes failures involving locking and durable writes; rollback-journal mode is not a guarantee. Before exposing credentials, check file permissions, write/sync/remount, and exclusive lock behavior on the actual claim using the job UID/GID `65532:65532`. Test with a disposable probe file, not `delivery.sqlite`. Do not loosen permissions on a shared NFS export to make this work.
-3. Create and install a separate Opaque Secret named `immich-partner-sync-apply-keys` in `immich`. Use the same six field names and account/album bindings as the dry-run Secret. Use a new key from each account with `user.read`, `album.read`, `asset.read`, `asset.download`, `asset.edit.get`, `asset.upload`, `asset.view`, and `albumAsset.delete`. Do not grant `asset.delete`. Use the repository's SOPS workflow if storing the Secret in Git. Do not print the keys or change the Secret while any sync Pod is active.
-4. Review both private album bindings and both queues. The real Job processes every eligible item in both directions. Set `CUBIE_CONTEXT` to the verified Cubie context. Immediately before launch, check that Argo is on the reviewed revision, the CronJob is suspended with the reviewed apply template, and no sync Job or Pod is active. `Forbid` does not serialize manual Jobs. Allow journal initialization only for the first apply; for every retry, first verify the existing journal is nonempty on the original claim. Create one supervised Job.
-
-   ```bash
-   kubectl --context="${CUBIE_CONTEXT:?Set the verified Cubie context}" -n immich \
-     create job "partner-sync-apply-$(date +%s)" --from=cronjob/immich-partner-sync
-   ```
-
-5. Check both directions: recipient copies are independent, sender originals remain in the library, and cleanup removed only successfully delivered album entries. The first run should initialize the journal on the PVC. Treat subsequent journal errors or unexpected initialization as a stop condition. Preserve the journal and reconcile any uncertain transfers before retrying. Do not publish raw logs.
-
-## Enable scheduling
-
-Keep the schedule suspended until the supervised apply passes and the same journal is present on the same bound claim. Check recovery after an interrupted transfer on disposable accounts before switching on the recurring job. Enable scheduling in a separate PR that rejects a missing or empty journal before each apply. Unsuspending can immediately run a missed schedule; confirm no manual Job is active.
+1. Review both private album bindings and both queues before merging. The job processes every eligible item in both directions. NetworkPolicy enforcement on Cubie has not been demonstrated.
+2. Install an Opaque Secret named `immich-partner-sync-apply-keys` in `immich`. Use the same six field names and account/album bindings as the dry-run Secret. Use a new key from each account with `user.read`, `album.read`, `asset.read`, `asset.download`, `asset.edit.get`, `asset.upload`, `asset.view`, and `albumAsset.delete`. Do not grant `asset.delete`. Use the SOPS workflow if storing the Secret in Git. Without this Secret, the scheduled Job cannot start its containers.
+3. After merge, check that Argo synced the reviewed revision and the journal claim is Bound to a retained PV with a matching claim UID. Record that UID. The claim uses NFS at the operator's direction. [SQLite's NFS guidance](https://www.sqlite.org/useovernet.html) describes locking and durable-write failures; rollback-journal mode is not a guarantee.
+4. Watch the first scheduled Job. Do not start a parallel manual Job: `Forbid` only serializes scheduled Jobs. Verify receipt in both directions and confirm sender originals remain in the library. Successful cleanup removes only delivered items from the outgoing albums. The first run should initialize the journal. Suspend the CronJob if a later run reports journal errors or unexpected initialization; keep the original claim and reconcile uncertain deliveries before retrying. Do not publish raw logs.
 
 ## Rollback
 
