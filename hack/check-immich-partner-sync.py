@@ -1,3 +1,4 @@
+from pathlib import Path
 import sys
 
 import yaml
@@ -19,6 +20,8 @@ IMAGE = (
 )
 CONFIG = "/etc/immich-partner-sync"
 CREDENTIALS = "/run/secrets/immich-partner-sync"
+SOURCE_CRONJOB = (Path(__file__).resolve().parents[1]
+                  / "kubernetes/apps/immich/config/partner-sync-cronjob.yaml")
 
 
 def index(path):
@@ -104,6 +107,9 @@ def check_cronjob(job):
     command = configure["command"]
     assert (len(command) == 4 and command[:3] == ["/usr/bin/perl", "-MJSON::PP", "-e"]
             and isinstance(command[3], str) and command[3].strip()), "configure_command"
+    source = yaml.safe_load(SOURCE_CRONJOB.read_text(encoding="utf-8"))
+    source_pod = source["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    assert command == source_pod["initContainers"][0]["command"], "configure_command"
     assert sync["env"] == [{"name": "TMPDIR", "value": "/scratch/media"}], "sync_env"
     for container in (configure, sync):
         assert container["image"] == IMAGE, "pinned_image"

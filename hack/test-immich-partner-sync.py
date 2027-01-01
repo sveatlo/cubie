@@ -282,13 +282,17 @@ def rehearsal(root, config_dir, sync):
             f"config: {reason}\n".encode("ascii")
         ), f"Expected config error: {reason}"
 
+    mock_script = root / "mock.py"
+    mock_script.write_bytes(Path(__file__).read_bytes())
+    mock_script.chmod(0o444)
+
     started = False
     try:
         server = docker_run(
             "--name", name, "--add-host", f"{MOCK_HOST}:127.0.0.1",
             "--mount", config_mount + ",readonly", "--mount", key_mount,
             "--mount", f"type=bind,src={transcript},dst=/requests",
-            "--mount", f"type=bind,src={Path(__file__).resolve()},dst=/fixture/mock.py,readonly",
+            "--mount", f"type=bind,src={mock_script},dst=/fixture/mock.py,readonly",
             "--entrypoint", "python3", "python:3.12-slim",
             "-c", "import runpy; runpy.run_path('/fixture/mock.py')['mock_api']()", detach=True,
         )
@@ -313,9 +317,11 @@ def rehearsal(root, config_dir, sync):
         (keys / "b").unlink()
         fails_before_http(config_dir, config_args, "invalid account B IDs or key file")
     finally:
-        docker("rm", "--force", name + "-job")
-        removed = docker("rm", "--force", name)
-        assert not started or removed.returncode == 0, "Could not remove the mock container"
+        try:
+            docker("rm", "--force", name + "-job")
+        finally:
+            removed = docker("rm", "--force", name)
+            assert not started or removed.returncode == 0, "Could not remove the mock container"
 
 
 if __name__ == "__main__":
