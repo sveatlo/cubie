@@ -59,11 +59,10 @@ def check_secret(volume, keys):
 
 
 def check_cronjob(job):
-    assert job["suspend"] is True and job["concurrencyPolicy"] == "Forbid", "suspended_forbid"
     schedule = {k: v for k, v in job.items() if k != "jobTemplate"}
     assert same_yaml(schedule, {
         "schedule": "*/5 * * * *",
-        "suspend": True,
+        "suspend": False,
         "concurrencyPolicy": "Forbid",
         "startingDeadlineSeconds": 60,
         "successfulJobsHistoryLimit": 1,
