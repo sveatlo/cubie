@@ -36,39 +36,47 @@ def index(path):
     return resources
 
 
+def same_yaml(actual, expected):
+    # Python considers equal-valued integers, floats and booleans equal.
+    return yaml.safe_dump(actual) == yaml.safe_dump(expected)
+
+
 def check_secret(volume, keys):
-    assert volume == {
+    assert same_yaml(volume, {
         "secret": {
             "secretName": "immich-partner-sync-keys",
             "optional": False,
             "defaultMode": 0o440,
             "items": [{"key": key, "path": key} for key in keys],
         },
-    }, "secret_projection"
+    }), "secret_projection"
 
 
 def check_cronjob(job):
     assert job["suspend"] is True and job["concurrencyPolicy"] == "Forbid", "suspended_forbid"
-    assert {k: v for k, v in job.items() if k != "jobTemplate"} == {
+    schedule = {k: v for k, v in job.items() if k != "jobTemplate"}
+    assert same_yaml(schedule, {
         "schedule": "*/5 * * * *",
         "suspend": True,
         "concurrencyPolicy": "Forbid",
         "startingDeadlineSeconds": 60,
         "successfulJobsHistoryLimit": 1,
         "failedJobsHistoryLimit": 2,
-    }, "cronjob_schedule"
+    }), "cronjob_schedule"
     job_template = job["jobTemplate"]
     assert job_template.keys() == {"spec"}, "job_template"
     job_spec = job_template["spec"]
     assert job_spec.keys() == {"activeDeadlineSeconds", "backoffLimit", "template"}, "job_fields"
-    assert (job_spec["activeDeadlineSeconds"], job_spec["backoffLimit"]) == (1200, 0), "job_limits"
+    limits = [job_spec["activeDeadlineSeconds"], job_spec["backoffLimit"]]
+    assert same_yaml(limits, [1200, 0]), "job_limits"
     template = job_spec["template"]
     assert template.keys() == {"metadata", "spec"}, "pod_template"
     assert template["metadata"] == {"labels": SYNC_LABELS}, "pod_labels"
     pod = template["spec"]
     assert pod["automountServiceAccountToken"] is False, "service_account_token"
     containers = {"initContainers", "containers", "volumes"}
-    assert {k: v for k, v in pod.items() if k not in containers} == {
+    restrictions = {k: v for k, v in pod.items() if k not in containers}
+    assert same_yaml(restrictions, {
         "restartPolicy": "Never",
         "automountServiceAccountToken": False,
         "enableServiceLinks": False,
@@ -82,7 +90,7 @@ def check_cronjob(job):
             "fsGroupChangePolicy": "OnRootMismatch",
             "seccompProfile": {"type": "RuntimeDefault"},
         },
-    }, "pod_restrictions"
+    }), "pod_restrictions"
 
     assert [c["name"] for c in pod["initContainers"]] == ["configure"], "init_container"
     assert [c["args"] for c in pod["containers"]] == [
@@ -99,11 +107,11 @@ def check_cronjob(job):
     assert sync["env"] == [{"name": "TMPDIR", "value": "/scratch/media"}], "sync_env"
     for container in (configure, sync):
         assert container["image"] == IMAGE, "pinned_image"
-        assert container["securityContext"] == {
+        assert same_yaml(container["securityContext"], {
             "allowPrivilegeEscalation": False,
             "readOnlyRootFilesystem": True,
             "capabilities": {"drop": ["ALL"]},
-        }, "container_restrictions"
+        }), "container_restrictions"
     assert configure["resources"] == {
         "requests": {"cpu": "10m", "memory": "16Mi"},
         "limits": {"cpu": "100m", "memory": "64Mi"},
@@ -113,15 +121,15 @@ def check_cronjob(job):
         "limits": {"cpu": "1", "memory": "1Gi", "ephemeral-storage": "2Gi"},
     }, "sync_resources"
 
-    assert configure["volumeMounts"] == [
+    assert same_yaml(configure["volumeMounts"], [
         {"name": "ids", "mountPath": "/ids", "readOnly": True},
         {"name": "config", "mountPath": CONFIG},
-    ], "configure_mounts"
-    assert sync["volumeMounts"] == [
+    ]), "configure_mounts"
+    assert same_yaml(sync["volumeMounts"], [
         {"name": "config", "mountPath": CONFIG, "readOnly": True},
         {"name": "credentials", "mountPath": CREDENTIALS, "readOnly": True},
         {"name": "scratch", "mountPath": "/scratch"},
-    ], "sync_mounts"
+    ]), "sync_mounts"
     volumes = {v["name"]: {k: val for k, val in v.items() if k != "name"} for v in pod["volumes"]}
     assert len(pod["volumes"]) == 4 and volumes.keys() == {
         "ids", "config", "credentials", "scratch",
@@ -136,7 +144,7 @@ def check_policy(spec):
     assert spec.keys() == {"podSelector", "policyTypes", "ingress", "egress"}, "policy_fields"
     assert spec["podSelector"] == {"matchLabels": SYNC_LABELS}, "policy_pod_selector"
     assert spec["policyTypes"] == ["Ingress", "Egress"] and spec["ingress"] == [], "deny_ingress"
-    assert spec["egress"] == [
+    assert same_yaml(spec["egress"], [
         {
             "to": [{
                 "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "immich"}},
@@ -151,7 +159,7 @@ def check_policy(spec):
             }],
             "ports": [{"protocol": "UDP", "port": 53}, {"protocol": "TCP", "port": 53}],
         },
-    ], "policy_egress"
+    ]), "policy_egress"
 
 
 def main():
@@ -161,9 +169,7 @@ def main():
         return "arguments"
     try:
         before, after = map(index, sys.argv[1:])
-        # Python considers equal-valued integers, floats and booleans equal.
-        assert all(k in after and yaml.safe_dump(after[k]) == yaml.safe_dump(v)
-                   for k, v in before.items()), "unchanged_resources"
+        assert all(k in after and same_yaml(after[k], v) for k, v in before.items()), "unchanged_resources"
         assert after.keys() - before.keys() == {CRONJOB, POLICY}, "new_resources"
         for key in (CRONJOB, POLICY):
             resource = after[key]
