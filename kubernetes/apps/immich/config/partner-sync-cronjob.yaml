@@ -1,0 +1,163 @@
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: immich-partner-sync
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  suspend: true
+  startingDeadlineSeconds: 60
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 1200
+      backoffLimit: 0
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: immich-partner-sync
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          terminationGracePeriodSeconds: 15
+          nodeSelector:
+            kubernetes.io/arch: amd64
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            fsGroup: 65532
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            - name: configure
+              image: ghcr.io/sveatlo/immich-partner-sync:0.2.0@sha256:1ad0e2b20c8d2b69a8de46f1d1ee82392eff7991450cfbc21502fae7185f3c63
+              command:
+                - /usr/bin/perl
+                - -MJSON::PP
+                - -e
+                - |
+                  use strict;
+                  use warnings;
+
+                  sub fail {
+                      print STDERR "Unable to generate Immich partner sync config\n";
+                      exit 1;
+                  }
+
+                  my %seen;
+                  sub read_id {
+                      my ($key) = @_;
+                      open(my $file, '<:raw', "/ids/$key") or fail();
+                      defined(read($file, my $id, 37)) or fail();
+                      close($file) or fail();
+                      $id =~ /\A[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/
+                          or fail();
+                      $seen{$id}++ and fail();
+                      return $id;
+                  }
+
+                  my %config = (
+                      server_url => 'http://immich-server.immich.svc.cluster.local.:2283',
+                      allow_http => JSON::PP::true,
+                      apply_budget_seconds => 900,
+                  );
+                  for my $account ('a', 'b') {
+                      $config{"account_$account"} = {
+                          user_id => read_id("user_id_$account"),
+                          send_album_id => read_id("send_album_id_$account"),
+                          api_key_file => "/run/secrets/immich-partner-sync/$account",
+                      };
+                  }
+
+                  my $json = encode_json(\%config);
+                  my $path = '/etc/immich-partner-sync/config.json';
+                  umask 077;
+                  open(my $file, '>:raw', "$path.tmp") or fail();
+                  print {$file} $json or fail();
+                  close($file) or fail();
+                  rename("$path.tmp", $path) or fail();
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 16Mi
+                limits:
+                  cpu: 100m
+                  memory: 64Mi
+              volumeMounts:
+                - name: ids
+                  mountPath: /ids
+                  readOnly: true
+                - name: config
+                  mountPath: /etc/immich-partner-sync
+          containers:
+            - name: sync
+              image: ghcr.io/sveatlo/immich-partner-sync:0.2.0@sha256:1ad0e2b20c8d2b69a8de46f1d1ee82392eff7991450cfbc21502fae7185f3c63
+              args: ["--config", "/etc/immich-partner-sync/config.json", "--dry-run"]
+              env:
+                - name: TMPDIR
+                  value: /scratch/media
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 250m
+                  memory: 256Mi
+                  ephemeral-storage: 1536Mi
+                limits:
+                  cpu: "1"
+                  memory: 1Gi
+                  ephemeral-storage: 2Gi
+              volumeMounts:
+                - name: config
+                  mountPath: /etc/immich-partner-sync
+                  readOnly: true
+                - name: credentials
+                  mountPath: /run/secrets/immich-partner-sync
+                  readOnly: true
+                - name: scratch
+                  mountPath: /scratch
+          volumes:
+            - name: config
+              emptyDir:
+                medium: Memory
+                sizeLimit: 1Mi
+            - name: ids
+              secret:
+                secretName: immich-partner-sync-keys
+                optional: false
+                defaultMode: 0440
+                items:
+                  - key: user_id_a
+                    path: user_id_a
+                  - key: user_id_b
+                    path: user_id_b
+                  - key: send_album_id_a
+                    path: send_album_id_a
+                  - key: send_album_id_b
+                    path: send_album_id_b
+            - name: credentials
+              secret:
+                secretName: immich-partner-sync-keys
+                optional: false
+                defaultMode: 0440
+                items:
+                  - key: a
+                    path: a
+                  - key: b
+                    path: b
+            - name: scratch
+              emptyDir:
+                sizeLimit: 1536Mi
