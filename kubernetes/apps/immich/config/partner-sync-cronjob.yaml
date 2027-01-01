@@ -35,7 +35,7 @@ spec:
               type: RuntimeDefault
           initContainers:
             - name: configure
-              image: ghcr.io/sveatlo/immich-partner-sync:0.2.1@sha256:a04cf89d09d4e0729c2ca70a55dadf542639b17425a121b460ef39a23ed24270
+              image: ghcr.io/sveatlo/immich-partner-sync:0.2.2@sha256:ea013e720c93a5e49bb5d675b706313f4ed9240ce1bf9ea316ca274518146c55
               command:
                 - /usr/bin/perl
                 - -MJSON::PP
@@ -102,7 +102,7 @@ spec:
                   mountPath: /etc/immich-partner-sync
           containers:
             - name: sync
-              image: ghcr.io/sveatlo/immich-partner-sync:0.2.1@sha256:a04cf89d09d4e0729c2ca70a55dadf542639b17425a121b460ef39a23ed24270
+              image: ghcr.io/sveatlo/immich-partner-sync:0.2.2@sha256:ea013e720c93a5e49bb5d675b706313f4ed9240ce1bf9ea316ca274518146c55
               args: ["--config", "/etc/immich-partner-sync/config.json", "--apply"]
               env:
                 - name: TMPDIR

@@ -2,7 +2,7 @@
 
 The `immich` app includes a NetworkPolicy, an enabled `--apply` CronJob, and a dedicated journal claim. On merge, Argo creates the claim and enables real sync every five minutes. A missed run can start immediately. Argo does not install the existing, separately managed `immich-partner-sync-keys` Secret. The job has no Kubernetes API token and does not mount the Immich library.
 
-The job uses `ghcr.io/sveatlo/immich-partner-sync:0.2.1@sha256:a04cf89d09d4e0729c2ca70a55dadf542639b17425a121b460ef39a23ed24270` ([release source](https://github.com/sveatlo/immich-partner-sync/tree/05a84591b86b41fc8167547836ffd657ecc122df)). Both containers use this digest. The job selects each private album by its configured ID. The albums can have different names; neither needs to be called `Send`.
+The job uses `ghcr.io/sveatlo/immich-partner-sync:0.2.2@sha256:ea013e720c93a5e49bb5d675b706313f4ed9240ce1bf9ea316ca274518146c55` ([release source](https://github.com/sveatlo/immich-partner-sync/tree/136f7d5ab462988927c13ea5198eaca675c437b9)). Both containers use this digest. The job selects each private album by its configured ID. The albums can have different names; neither needs to be called `Send`.
 
 ## Review before merge
 
