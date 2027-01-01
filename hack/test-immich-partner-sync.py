@@ -12,6 +12,7 @@ CRONJOB = (Path(__file__).resolve().parents[1]
            / "kubernetes/apps/immich/config/partner-sync-cronjob.yaml")
 CONFIG_DIR = "/etc/immich-partner-sync"
 KEY_DIR = "/run/secrets/immich-partner-sync"
+JOURNAL_DIR = "/var/lib/immich-partner-sync"
 MOCK_HOST = "partner-sync.invalid"
 MOCK_PORT = 2283
 
@@ -95,6 +96,7 @@ def config_test(*, config_only):
             assert config == {
                 "server_url": "http://immich-server.immich.svc.cluster.local.:2283",
                 "allow_http": True, "apply_budget_seconds": 900,
+                "journal_path": f"{JOURNAL_DIR}/delivery.sqlite",
                 **{"account_" + k: {"user_id": ids["user_id_" + k],
                                     "send_album_id": ids["send_album_id_" + k],
                                     "api_key_file": "/run/secrets/immich-partner-sync/" + k}
@@ -229,8 +231,9 @@ def mock_api():
 def rehearsal(root, config_dir, sync):
     config_mount = f"type=bind,src={config_dir},dst={CONFIG_DIR}"
     image = sync["image"]
-    config_args = sync["args"]
-    assert config_args == ["--config", f"{CONFIG_DIR}/config.json", "--dry-run"]
+    apply_args = sync["args"]
+    assert apply_args == ["--config", f"{CONFIG_DIR}/config.json", "--apply"]
+    config_args = [*apply_args[:-1], "--dry-run"]
     result = docker_run(
         "--mount", config_mount, "--entrypoint", "/usr/bin/perl", image,
         "-i", "-MJSON::PP", "-pe",
@@ -313,8 +316,12 @@ def rehearsal(root, config_dir, sync):
         }, "Unexpected requests in dry-run"
 
         fails_before_http(bad_config, config_args, "invalid config JSON")
-        fails_before_http(config_dir, [*config_args[:-1], "--apply"],
-                          "--apply requires an absolute journal_path")
+        before = transcript.read_text()
+        result = run_sync(config_dir, apply_args)
+        assert transcript.read_text() == before, "Apply without its journal mount reached HTTP"
+        assert result.returncode == 1 and not result.stdout and result.stderr == (
+            b"journal: cannot read or write delivery journal\n"
+        ), "Apply did not reject a missing journal mount"
         (keys / "b").unlink()
         fails_before_http(config_dir, config_args, "invalid account B IDs or key file")
     finally:

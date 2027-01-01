@@ -7,6 +7,9 @@ import yaml
 NAME = "immich-partner-sync"
 CRONJOB = ("batch/v1", "CronJob", "immich", NAME)
 POLICY = ("networking.k8s.io/v1", "NetworkPolicy", "immich", NAME)
+JOURNAL_CLAIM = f"{NAME}-journal"
+JOURNAL_PVC = ("v1", "PersistentVolumeClaim", "immich", JOURNAL_CLAIM)
+JOURNAL_DIR = f"/var/lib/{NAME}"
 SERVER = ("v1", "Service", "immich", "immich-server")
 SYNC_LABELS = {"app.kubernetes.io/name": NAME}
 SERVER_LABELS = {
@@ -47,7 +50,7 @@ def same_yaml(actual, expected):
 def check_secret(volume, keys):
     assert same_yaml(volume, {
         "secret": {
-            "secretName": "immich-partner-sync-keys",
+            "secretName": "immich-partner-sync-apply-keys",
             "optional": False,
             "defaultMode": 0o440,
             "items": [{"key": key, "path": key} for key in keys],
@@ -97,8 +100,8 @@ def check_cronjob(job):
 
     assert [c["name"] for c in pod["initContainers"]] == ["configure"], "init_container"
     assert [c["args"] for c in pod["containers"]] == [
-        ["--config", f"{CONFIG}/config.json", "--dry-run"],
-    ], "dry_run_args"
+        ["--config", f"{CONFIG}/config.json", "--apply"],
+    ], "apply_args"
     configure, = pod["initContainers"]
     sync, = pod["containers"]
     common = {"name", "image", "securityContext", "resources", "volumeMounts"}
@@ -135,11 +138,15 @@ def check_cronjob(job):
         {"name": "config", "mountPath": CONFIG, "readOnly": True},
         {"name": "credentials", "mountPath": CREDENTIALS, "readOnly": True},
         {"name": "scratch", "mountPath": "/scratch"},
+        {"name": "journal", "mountPath": JOURNAL_DIR},
     ]), "sync_mounts"
     volumes = {v["name"]: {k: val for k, val in v.items() if k != "name"} for v in pod["volumes"]}
-    assert len(pod["volumes"]) == 4 and volumes.keys() == {
-        "ids", "config", "credentials", "scratch",
+    assert len(pod["volumes"]) == 5 and volumes.keys() == {
+        "ids", "config", "credentials", "scratch", "journal",
     }, "volumes"
+    assert same_yaml(volumes["journal"], {
+        "persistentVolumeClaim": {"claimName": JOURNAL_CLAIM},
+    }), "journal_volume"
     assert volumes["config"] == {"emptyDir": {"medium": "Memory", "sizeLimit": "1Mi"}}, "config_volume"
     assert volumes["scratch"] == {"emptyDir": {"sizeLimit": "1536Mi"}}, "scratch_volume"
     check_secret(volumes["ids"], ("user_id_a", "user_id_b", "send_album_id_a", "send_album_id_b"))
@@ -175,8 +182,25 @@ def main():
         return "arguments"
     try:
         before, after = map(index, sys.argv[1:])
-        assert all(k in after and same_yaml(after[k], v) for k, v in before.items()), "unchanged_resources"
-        assert after.keys() - before.keys() == {CRONJOB, POLICY}, "new_resources"
+        assert CRONJOB in before and before[CRONJOB]["spec"]["suspend"] is True, "baseline_cronjob"
+        assert all(k in after and same_yaml(after[k], v) for k, v in before.items()
+                   if k != CRONJOB), "unchanged_resources"
+        assert after.keys() - before.keys() == {JOURNAL_PVC}, "new_resources"
+        assert same_yaml(after[JOURNAL_PVC], {
+            "apiVersion": "v1",
+            "kind": "PersistentVolumeClaim",
+            "metadata": {
+                "namespace": "immich",
+                "name": JOURNAL_CLAIM,
+                "annotations": {"argocd.argoproj.io/sync-options": "Prune=false,Delete=false"},
+            },
+            "spec": {
+                "accessModes": ["ReadWriteOnce"],
+                "storageClassName": "nfs",
+                "volumeMode": "Filesystem",
+                "resources": {"requests": {"storage": "1Gi"}},
+            },
+        }), "journal_claim"
         for key in (CRONJOB, POLICY):
             resource = after[key]
             assert resource.keys() == {"apiVersion", "kind", "metadata", "spec"} and (

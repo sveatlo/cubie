@@ -17,4 +17,5 @@ resources:
   - config/library-tank-pv.yaml
   - config/library-tank-pvc.yaml
   - config/partner-sync-cronjob.yaml
+  - config/partner-sync-journal.yaml
   - config/partner-sync-networkpolicy.yaml
