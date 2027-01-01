@@ -266,12 +266,14 @@ def rehearsal(root, config_dir, sync):
     name = root.name
     tmpdir = next(e["value"] for e in sync["env"] if e["name"] == "TMPDIR")
 
-    def run_sync(directory, args):
+    def run_sync(directory, args, *, journal=None):
+        options = ["--mount", f"type=bind,src={journal},dst={JOURNAL_DIR}"] if journal else []
         result = docker_run(
             "--name", name + "-job", "--mount", key_mount,
             "--mount", f"type=bind,src={directory},dst={CONFIG_DIR},readonly",
             "--tmpfs", "/scratch:rw,uid=65532,gid=65532,mode=0700,noexec",
-            "--env", f"TMPDIR={tmpdir}", image, *args, network=f"container:{name}",
+            "--env", f"TMPDIR={tmpdir}", *options, image, *args,
+            network="none" if journal else f"container:{name}",
         )
         assert all(t.encode("ascii") not in result.stdout + result.stderr for t in tokens.values()), (
             "CLI output contains a token"
@@ -324,6 +326,29 @@ def rehearsal(root, config_dir, sync):
         ), "Apply did not reject a missing journal mount"
         (keys / "b").unlink()
         fails_before_http(config_dir, config_args, "invalid account B IDs or key file")
+
+        (keys / "b").write_text(tokens["b"], encoding="ascii")
+        (keys / "b").chmod(0o444)
+        result = docker_run(
+            "--mount", config_mount, "--entrypoint", "/usr/bin/perl", image,
+            "-i", "-MJSON::PP", "-pe",
+            '$c = decode_json($_); $c->{server_url} = "http://127.0.0.1:2283"; $_ = encode_json($c);',
+            apply_args[1],
+        )
+        assert result.returncode == 0 and not result.stderr, "Could not set isolated apply origin"
+        journal = root / "journal"
+        journal.mkdir()
+        journal.chmod(0o777)
+        marker = b"journal: initialized new delivery history"
+        database = journal / "delivery.sqlite"
+        for fresh in (True, False):
+            result = run_sync(config_dir, apply_args, journal=journal)
+            assert result.returncode == 1 and b"connection failed or timed out" in result.stderr, (
+                "Mounted apply did not open the journal before the expected connection failure"
+            )
+            assert (marker in result.stderr) == fresh and database.stat().st_size > 0, (
+                "Mounted apply did not initialize and reuse its journal"
+            )
     finally:
         try:
             docker("rm", "--force", name + "-job")
@@ -342,4 +367,4 @@ if __name__ == "__main__":
     config_test(config_only=options.config_only)
     print("Config initialization: 7 cases passed")
     if not options.config_only:
-        print("Mounted CLI rehearsal: 4 cases passed")
+        print("Mounted CLI rehearsal: 6 cases passed")

@@ -6,7 +6,7 @@ The job uses `ghcr.io/sveatlo/immich-partner-sync:0.2.1@sha256:a04cf89d09d4e0729
 
 ## Review before merge
 
-From the repository root, run `python3 hack/test-immich-partner-sync.py` with PyYAML and the pinned image and `python:3.12-slim` already in local Docker. It runs on loopback with synthetic config and keys, without pulling images. Expect both dry-run route summaries. The rehearsal overrides the final argument to `--dry-run` for the mock API and verifies that `--apply` without its journal volume fails before HTTP. The script prints only case totals on success.
+From the repository root, run `python3 hack/test-immich-partner-sync.py` with PyYAML and the pinned image and `python:3.12-slim` already in local Docker. It runs on loopback with synthetic config and keys, without pulling images. The rehearsal checks both dry-run route summaries, rejection of apply without its journal mount, and initialization and reopening of a journal on a local Docker bind mount. It does not test NFS. The script prints only case totals on success.
 
 Compare the reviewed commit (`HEAD` below) with the suspended dry-run deployment at `00cfa0e937f5824ff5fb38bf9581672cabf9170e`. Use a private temporary directory and copy only tracked `.yaml` manifests. Use an inert domain instead of `hack/render.sh`, which decrypts domain values. This client-side render may fetch the public chart; the Helm wrapper skips only chart values schema validation for the synthetic domain. Do not share the raw renders.
 
@@ -55,17 +55,18 @@ The only render changes should be the CronJob and one new PVC. The NetworkPolicy
 1. Confirm Argo is synced, the CronJob is suspended, and there are no active sync Jobs or pending, running, or terminating sync Pods. Check that the job still targets the expected Immich Service. NetworkPolicy enforcement on Cubie has not been demonstrated; do not rely on the policy to isolate the credentials.
 2. Confirm `immich-partner-sync-journal` is Bound to a PV with the `Retain` reclaim policy and a matching claim UID. Record that UID. The claim uses NFS at the operator's direction. [SQLite's NFS guidance](https://www.sqlite.org/useovernet.html) describes failures involving locking and durable writes; rollback-journal mode is not a guarantee. Before exposing credentials, check file permissions, write/sync/remount, and exclusive lock behavior on the actual claim using the job UID/GID `65532:65532`. Test with a disposable probe file, not `delivery.sqlite`. Do not loosen permissions on a shared NFS export to make this work.
 3. Create and install a separate Opaque Secret named `immich-partner-sync-apply-keys` in `immich`. Use the same six field names and account/album bindings as the dry-run Secret. Use a new key from each account with `user.read`, `album.read`, `asset.read`, `asset.download`, `asset.edit.get`, `asset.upload`, `asset.view`, and `albumAsset.delete`. Do not grant `asset.delete`. Use the repository's SOPS workflow if storing the Secret in Git. Do not print the keys or change the Secret while any sync Pod is active.
-4. Review both queues. The real Job processes every eligible item in both directions. Create one supervised Job while the CronJob remains suspended. `Forbid` does not serialize manual Jobs.
+4. Review both private album bindings and both queues. The real Job processes every eligible item in both directions. Set `CUBIE_CONTEXT` to the verified Cubie context. Immediately before launch, check that Argo is on the reviewed revision, the CronJob is suspended with the reviewed apply template, and no sync Job or Pod is active. `Forbid` does not serialize manual Jobs. Allow journal initialization only for the first apply; for every retry, first verify the existing journal is nonempty on the original claim. Create one supervised Job.
 
    ```bash
-   kubectl -n immich create job partner-sync-apply-$(date +%s) --from=cronjob/immich-partner-sync
+   kubectl --context="${CUBIE_CONTEXT:?Set the verified Cubie context}" -n immich \
+     create job "partner-sync-apply-$(date +%s)" --from=cronjob/immich-partner-sync
    ```
 
 5. Check both directions: recipient copies are independent, sender originals remain in the library, and cleanup removed only successfully delivered album entries. The first run should initialize the journal on the PVC. Treat subsequent journal errors or unexpected initialization as a stop condition. Preserve the journal and reconcile any uncertain transfers before retrying. Do not publish raw logs.
 
 ## Enable scheduling
 
-Keep the schedule suspended until the supervised apply passes and the same journal is present on the same bound claim. Check recovery after an interrupted transfer on disposable accounts before switching on the recurring job. Enable scheduling in a separate PR. Unsuspending can immediately run a missed schedule; confirm no manual Job is active.
+Keep the schedule suspended until the supervised apply passes and the same journal is present on the same bound claim. Check recovery after an interrupted transfer on disposable accounts before switching on the recurring job. Enable scheduling in a separate PR that rejects a missing or empty journal before each apply. Unsuspending can immediately run a missed schedule; confirm no manual Job is active.
 
 ## Rollback
 
