@@ -50,7 +50,7 @@ def same_yaml(actual, expected):
 def check_secret(volume, keys):
     assert same_yaml(volume, {
         "secret": {
-            "secretName": "immich-partner-sync-apply-keys",
+            "secretName": "immich-partner-sync-keys",
             "optional": False,
             "defaultMode": 0o440,
             "items": [{"key": key, "path": key} for key in keys],

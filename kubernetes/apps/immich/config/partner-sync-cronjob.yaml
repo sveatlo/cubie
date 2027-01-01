@@ -139,7 +139,7 @@ spec:
                 sizeLimit: 1Mi
             - name: ids
               secret:
-                secretName: immich-partner-sync-apply-keys
+                secretName: immich-partner-sync-keys
                 optional: false
                 defaultMode: 0440
                 items:
@@ -153,7 +153,7 @@ spec:
                     path: send_album_id_b
             - name: credentials
               secret:
-                secretName: immich-partner-sync-apply-keys
+                secretName: immich-partner-sync-keys
                 optional: false
                 defaultMode: 0440
                 items:

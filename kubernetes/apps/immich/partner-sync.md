@@ -1,6 +1,6 @@
 # Immich Partner Sync rollout
 
-The `immich` app includes a NetworkPolicy, an enabled `--apply` CronJob, and a dedicated journal claim. On merge, Argo creates the claim and enables real sync every five minutes. A missed run can start immediately. Argo does not install the separately managed apply Secret. The job has no Kubernetes API token and does not mount the Immich library.
+The `immich` app includes a NetworkPolicy, an enabled `--apply` CronJob, and a dedicated journal claim. On merge, Argo creates the claim and enables real sync every five minutes. A missed run can start immediately. Argo does not install the existing, separately managed `immich-partner-sync-keys` Secret. The job has no Kubernetes API token and does not mount the Immich library.
 
 The job uses `ghcr.io/sveatlo/immich-partner-sync:0.2.1@sha256:a04cf89d09d4e0729c2ca70a55dadf542639b17425a121b460ef39a23ed24270` ([release source](https://github.com/sveatlo/immich-partner-sync/tree/05a84591b86b41fc8167547836ffd657ecc122df)). Both containers use this digest. The job selects each private album by its configured ID. The albums can have different names; neither needs to be called `Send`.
 
@@ -53,7 +53,7 @@ The only render changes should be the CronJob and one new PVC. The NetworkPolicy
 ## Go live
 
 1. Review both private album bindings and both queues before merging. The job processes every eligible item in both directions. NetworkPolicy enforcement on Cubie has not been demonstrated.
-2. Install an Opaque Secret named `immich-partner-sync-apply-keys` in `immich`. Use the same six field names and account/album bindings as the dry-run Secret. Use a new key from each account with `user.read`, `album.read`, `asset.read`, `asset.download`, `asset.edit.get`, `asset.upload`, `asset.view`, and `albumAsset.delete`. Do not grant `asset.delete`. Use the SOPS workflow if storing the Secret in Git. Without this Secret, the scheduled Job cannot start its containers.
+2. Confirm the existing `immich-partner-sync-keys` Secret in `immich` has both account/album bindings. Both Immich keys need `user.read`, `album.read`, `asset.read`, `asset.download`, `asset.edit.get`, `asset.upload`, `asset.view`, and `albumAsset.delete`. Do not grant `asset.delete`. The dry-run only verifies read access.
 3. After merge, check that Argo synced the reviewed revision and the journal claim is Bound to a retained PV with a matching claim UID. Record that UID. The claim uses NFS at the operator's direction. [SQLite's NFS guidance](https://www.sqlite.org/useovernet.html) describes locking and durable-write failures; rollback-journal mode is not a guarantee.
 4. Watch the first scheduled Job. Do not start a parallel manual Job: `Forbid` only serializes scheduled Jobs. Verify receipt in both directions and confirm sender originals remain in the library. Successful cleanup removes only delivered items from the outgoing albums. The first run should initialize the journal. Suspend the CronJob if a later run reports journal errors or unexpected initialization; keep the original claim and reconcile uncertain deliveries before retrying. Do not publish raw logs.
 
@@ -65,7 +65,7 @@ Confirm that all manual and scheduled sync Jobs have finished and their pods hav
 
 Preserve the journal and bindings. Never retry by replacing the journal, deleting recipient assets, or restoring stale history.
 
-To return to dry-run, restore the dry-run template and its separate Secret reference through Git. Keep the claim and journal. `Retain` and the Argo prune/delete settings do not replace a tested backup.
+To return to dry-run, restore the dry-run template through Git. Keep the claim and journal. `Retain` and the Argo prune/delete settings do not replace a tested backup.
 
 ## References
 
