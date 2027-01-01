@@ -48,7 +48,7 @@ PY
 )
 ```
 
-The checker must accept exactly the two additions and reject changes to existing resources. This check does not establish live policy enforcement.
+The checker must accept exactly the two additions and reject changes to existing resources. The rendered init command must match the standalone CronJob command used by the local rehearsal. This check does not establish live policy enforcement.
 
 ## Gate A: Prove isolation before installing credentials
 
@@ -90,7 +90,11 @@ This rollout adds no PVC, `--apply`, or unsuspension. Before a live apply, rehea
 
 ## Rollback
 
-Suspend in Git and confirm reconciliation. Suspension does not stop running Jobs. For urgent containment, revoke the dedicated keys with operator approval, then reconcile any uncertain transfers. Wait for all manual and scheduled Jobs to finish before a quiesced backup or storage change. Preserve the journal and bindings. Never retry by replacing the journal, deleting recipient assets, or restoring stale history.
+Suspend in Git and confirm reconciliation. Suspension does not stop running Jobs. Do not start manual Jobs during rollback. For urgent containment, revoke the dedicated keys with operator approval, then reconcile any uncertain transfers.
+
+Confirm that all manual and scheduled sync Jobs have finished and their pods have terminated before pruning the NetworkPolicy, taking a quiesced backup, or changing storage. Keep the policy in place while any sync pod is pending, running, or terminating. Removing it can lift egress isolation while a pod still has credentials.
+
+Preserve the journal and bindings. Never retry by replacing the journal, deleting recipient assets, or restoring stale history.
 
 For the initial dry-run rollout, revert only the added CronJob and NetworkPolicy and their Kustomize references through Git. Withdraw the separately managed Secret with separate approval.
 
