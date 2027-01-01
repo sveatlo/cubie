@@ -18,10 +18,12 @@ MOCK_PORT = 2283
 
 def docker(*args):
     try:
-        return subprocess.run(
-            ["env", "-u", "DOCKER_CONTEXT", "docker", "-H", "unix:///var/run/docker.sock", *args],
-            capture_output=True, timeout=30,
-        )
+        with tempfile.TemporaryDirectory(prefix="immich-docker-config-", dir="/tmp") as config:
+            return subprocess.run(
+                ["env", "-u", "DOCKER_CONTEXT", "docker", "-H", "unix:///var/run/docker.sock",
+                 "--config", config, *args],
+                capture_output=True, timeout=30,
+            )
     except (OSError, subprocess.TimeoutExpired):
         raise SystemExit("Isolated Docker command could not complete") from None
 
@@ -238,7 +240,8 @@ def rehearsal(root, config_dir, sync):
     assert (config_dir / "config.json").stat().st_mode & 0o777 == 0o600
 
     keys = root / "keys"
-    keys.mkdir(mode=0o755)
+    keys.mkdir()
+    keys.chmod(0o755)
     tokens = {letter: f"synthetic-{uuid4()}" for letter in "ab"}
 
     for letter, token in tokens.items():
@@ -251,7 +254,8 @@ def rehearsal(root, config_dir, sync):
     transcript.chmod(0o666)
 
     bad_config = root / "bad-config"
-    bad_config.mkdir(mode=0o755)
+    bad_config.mkdir()
+    bad_config.chmod(0o755)
     (bad_config / "config.json").write_text("{", encoding="ascii")
     (bad_config / "config.json").chmod(0o444)
 
