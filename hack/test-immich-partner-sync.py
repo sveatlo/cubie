@@ -1,32 +1,43 @@
 import argparse
 import json
 from pathlib import Path
+import re
 import subprocess
 import tempfile
+from time import monotonic, sleep
 from uuid import uuid4
-
-import yaml
 
 
 CRONJOB = (Path(__file__).resolve().parents[1]
            / "kubernetes/apps/immich/config/partner-sync-cronjob.yaml")
 CONFIG_DIR = "/etc/immich-partner-sync"
+KEY_DIR = "/run/secrets/immich-partner-sync"
+MOCK_HOST = "partner-sync.invalid"
+MOCK_PORT = 2283
 
 
-def docker_run(*args):
+def docker(*args):
     try:
         return subprocess.run(
-            ["env", "-u", "DOCKER_CONTEXT", "docker", "-H", "unix:///var/run/docker.sock",
-             "run", "--rm", "--pull=never", "--platform=linux/amd64", "--network=none",
-             "--read-only", "--user=65532:65532", "--cap-drop=ALL",
-             "--security-opt=no-new-privileges", "--log-driver=none", *args],
+            ["env", "-u", "DOCKER_CONTEXT", "docker", "-H", "unix:///var/run/docker.sock", *args],
             capture_output=True, timeout=30,
         )
     except (OSError, subprocess.TimeoutExpired):
-        raise SystemExit("Isolated Docker run could not complete") from None
+        raise SystemExit("Isolated Docker command could not complete") from None
 
 
-def config_test():
+def docker_run(*args, network="none", detach=False):
+    return docker(
+        "run", "--detach" if detach else "--rm", "--pull=never", "--platform=linux/amd64",
+        f"--network={network}",
+        "--read-only", "--user=65532:65532", "--cap-drop=ALL",
+        "--security-opt=no-new-privileges", "--log-driver=none", *args,
+    )
+
+
+def config_test(*, config_only):
+    import yaml
+
     if not CRONJOB.is_file():
         raise SystemExit("CronJob manifest does not exist")
     cronjob = yaml.safe_load(CRONJOB.read_text())
@@ -111,10 +122,206 @@ def config_test():
                 b"Unable to generate Immich partner sync config\n"
             ), f"{case}: expected a constant error"
 
+        if not config_only:
+            sync = next(c for c in pod["containers"] if c["name"] == "sync")
+            rehearsal(root, out_dir, sync)
+
+
+def check_routes(stdout: str, stderr: str, status: int) -> bool:
+    if status != 0 or stderr.strip():
+        return False
+    summaries = [line for line in stdout.splitlines()
+                 if not re.fullmatch(r"(?:A->B|B->A) [0-9a-f-]{36} potential-candidate", line)]
+    return sorted(summaries) == [
+        "A->B dry-run: 1 potential candidates, 0 blocked",
+        "B->A dry-run: 1 potential candidates, 0 blocked",
+    ]
+
+
+def route_assertions():
+    a = 'A->B dry-run: 1 potential candidates, 0 blocked\n'
+    b = 'B->A dry-run: 1 potential candidates, 0 blocked\n'
+    assert check_routes(a + b, '', 0)
+    assert not check_routes(a, 'B->A skipped: unstable selection', 0)
+    assert not check_routes(a + a, '', 0)
+    assert not check_routes(a + b, '', 1)
+    assert check_routes(a + f'A->B {uuid4()} potential-candidate\n' + b, '\n', 0)
+    assert not check_routes(a + b + a, '', 0)
+    assert not check_routes(a + b + 'B->A dry-run: 0 potential candidates, 1 blocked\n', '', 0)
+    assert not check_routes(a + b + 'B->A skipped: unstable selection\n', '', 0)
+    assert not check_routes(a + b, 'error', 0)
+
+
+def mock_api():
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    config = json.loads(Path(CONFIG_DIR, "config.json").read_text())
+    accounts = {Path(KEY_DIR, letter).read_text(): (letter, config[f"account_{letter}"])
+                for letter in "ab"}
+    assets = {letter: str(uuid4()) for letter in "ab"}
+
+    def record(event):
+        with open("/requests", "a", encoding="ascii") as transcript:
+            print(event, file=transcript)
+
+    class API(BaseHTTPRequestHandler):
+        timeout = 3
+
+        def log_message(self, *_):
+            pass
+
+        def send_error(self, code, message=None, explain=None):
+            record("rejected")
+            super().send_error(code)
+
+        def do_GET(self):
+            key = self.headers.get("x-api-key")
+            if self.headers.get("Host") != f"{MOCK_HOST}:{MOCK_PORT}" or key not in accounts:
+                return self.send_error(403)
+            letter, account = accounts[key]
+            owner, album = account["user_id"], account["send_album_id"]
+            match self.command, self.path:
+                case "GET", "/api/users/me":
+                    event, response = "user", {"id": owner}
+                case "GET", path if path == f"/api/albums/{album}":
+                    event, response = "album", {
+                        "id": album, "albumName": "Send", "assetCount": 1,
+                        "updatedAt": "2026-01-01T00:00:00.000Z", "shared": False,
+                        "hasSharedLink": False, "albumUsers": [{"role": "owner", "user": {"id": owner}}],
+                    }
+                case "POST", "/api/search/metadata":
+                    try:
+                        length = int(self.headers["Content-Length"])
+                        if not 0 < length <= 4096:
+                            return self.send_error(400)
+                        request = json.loads(self.rfile.read(length))
+                        if request["filter"]["albumIds"]["any"] != [album]:
+                            return self.send_error(400)
+                    except (ValueError, KeyError, TypeError):
+                        return self.send_error(400)
+                    event, response = "search", {"assets": {
+                        "count": 1, "nextCursor": None, "nextPage": None, "items": [{
+                            "id": assets[letter], "ownerId": owner, "type": "IMAGE",
+                            "visibility": "timeline", "isTrashed": False, "isOffline": False,
+                            "isEdited": False, "livePhotoVideoId": None, "originalFileName": "synthetic.jpg",
+                        }],
+                    }}
+                case _:
+                    return self.send_error(404)
+            data = json.dumps(response).encode()
+            record(f"{letter}:{event}")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        do_POST = do_GET
+
+    with HTTPServer(("127.0.0.1", MOCK_PORT), API) as server:
+        record("ready")
+        server.serve_forever()
+
+
+def rehearsal(root, config_dir, sync):
+    config_mount = f"type=bind,src={config_dir},dst={CONFIG_DIR}"
+    image = sync["image"]
+    config_args = sync["args"]
+    assert config_args == ["--config", f"{CONFIG_DIR}/config.json", "--dry-run"]
+    result = docker_run(
+        "--mount", config_mount, "--entrypoint", "/usr/bin/perl", image,
+        "-i", "-MJSON::PP", "-pe",
+        f'$config = decode_json($_); $config->{{server_url}} = "http://{MOCK_HOST}:{MOCK_PORT}"; '
+        '$_ = encode_json($config);', config_args[1],
+    )
+    assert result.returncode == 0 and not result.stderr, "Could not set the synthetic origin"
+    assert (config_dir / "config.json").stat().st_mode & 0o777 == 0o600
+
+    keys = root / "keys"
+    keys.mkdir(mode=0o755)
+    tokens = {letter: f"synthetic-{uuid4()}" for letter in "ab"}
+
+    for letter, token in tokens.items():
+        path = keys / letter
+        path.write_text(token, encoding="ascii")
+        path.chmod(0o444)
+    key_mount = f"type=bind,src={keys},dst={KEY_DIR},readonly"
+    transcript = root / "requests"
+    transcript.touch()
+    transcript.chmod(0o666)
+
+    bad_config = root / "bad-config"
+    bad_config.mkdir(mode=0o755)
+    (bad_config / "config.json").write_text("{", encoding="ascii")
+    (bad_config / "config.json").chmod(0o444)
+
+    name = root.name
+    tmpdir = next(e["value"] for e in sync["env"] if e["name"] == "TMPDIR")
+
+    def run_sync(directory, args):
+        result = docker_run(
+            "--name", name + "-job", "--mount", key_mount,
+            "--mount", f"type=bind,src={directory},dst={CONFIG_DIR},readonly",
+            "--tmpfs", "/scratch:rw,uid=65532,gid=65532,mode=0700,noexec",
+            "--env", f"TMPDIR={tmpdir}", image, *args, network=f"container:{name}",
+        )
+        assert all(t.encode("ascii") not in result.stdout + result.stderr for t in tokens.values()), (
+            "CLI output contains a token"
+        )
+        return result
+
+    def fails_before_http(directory, args, reason):
+        before = transcript.read_text()
+        result = run_sync(directory, args)
+        assert transcript.read_text() == before, f"{reason}: reached HTTP"
+        assert result.returncode == 2 and not result.stdout and result.stderr == (
+            f"config: {reason}\n".encode("ascii")
+        ), f"Expected config error: {reason}"
+
+    started = False
+    try:
+        server = docker_run(
+            "--name", name, "--add-host", f"{MOCK_HOST}:127.0.0.1",
+            "--mount", config_mount + ",readonly", "--mount", key_mount,
+            "--mount", f"type=bind,src={transcript},dst=/requests",
+            "--mount", f"type=bind,src={Path(__file__).resolve()},dst=/fixture/mock.py,readonly",
+            "--entrypoint", "python3", "python:3.12-slim",
+            "-c", "import runpy; runpy.run_path('/fixture/mock.py')['mock_api']()", detach=True,
+        )
+        assert server.returncode == 0, "Could not start mock; check for local python:3.12-slim"
+        started = True
+        deadline = monotonic() + 5
+        while not transcript.stat().st_size and monotonic() < deadline:
+            sleep(0.05)
+        assert transcript.read_text() == "ready\n", "Mock did not become ready"
+
+        result = run_sync(config_dir, config_args)
+        assert check_routes(result.stdout.decode(), result.stderr.decode(), result.returncode), (
+            "Expected one successful dry-run summary per route and no errors"
+        )
+        assert set(transcript.read_text().splitlines()[1:]) == {
+            f"{letter}:{event}" for letter in "ab" for event in ("user", "album", "search")
+        }, "Unexpected requests in dry-run"
+
+        fails_before_http(bad_config, config_args, "invalid config JSON")
+        fails_before_http(config_dir, [*config_args[:-1], "--apply"],
+                          "--apply requires an absolute journal_path")
+        (keys / "b").unlink()
+        fails_before_http(config_dir, config_args, "invalid account B IDs or key file")
+    finally:
+        docker("rm", "--force", name + "-job")
+        removed = docker("rm", "--force", name)
+        assert not started or removed.returncode == 0, "Could not remove the mock container"
+
 
 if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("Run without Python optimization; assertions are required")
     parser = argparse.ArgumentParser()
-    parser.add_argument("--config-only", action="store_true", required=True)
-    parser.parse_args()
-    config_test()
+    parser.add_argument("--config-only", action="store_true")
+    options = parser.parse_args()
+    route_assertions()
+    config_test(config_only=options.config_only)
     print("Config initialization: 7 cases passed")
+    if not options.config_only:
+        print("Mounted CLI rehearsal: 4 cases passed")
