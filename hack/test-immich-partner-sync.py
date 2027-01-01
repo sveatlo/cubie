@@ -187,7 +187,8 @@ def mock_api():
                     event, response = "user", {"id": owner}
                 case "GET", path if path == f"/api/albums/{album}":
                     event, response = "album", {
-                        "id": album, "albumName": "Send", "assetCount": 1,
+                        "id": album, "albumName": "To share" if letter == "a" else "Odoslať",
+                        "assetCount": 1,
                         "updatedAt": "2026-01-01T00:00:00.000Z", "shared": False,
                         "hasSharedLink": False, "albumUsers": [{"role": "owner", "user": {"id": owner}}],
                     }

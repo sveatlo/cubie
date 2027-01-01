@@ -1,14 +1,14 @@
 # Immich Partner Sync rollout
 
-This rollout adds a NetworkPolicy and a suspended dry-run CronJob to the existing `immich` app. A human merge lets Argo sync those resources; it does not install the separately managed Secret. The job must not have Kubernetes API privileges or mount the Immich library.
+The `immich` app includes a NetworkPolicy and a suspended dry-run CronJob. Argo updates the Job template on merge. It does not start a Job or install the separately managed Secret. The job must not have Kubernetes API privileges or mount the Immich library.
 
-The job uses `ghcr.io/sveatlo/immich-partner-sync:0.2.0@sha256:1ad0e2b20c8d2b69a8de46f1d1ee82392eff7991450cfbc21502fae7185f3c63` ([release source](https://github.com/sveatlo/immich-partner-sync/tree/d555c5fd3e37592bfdbee400dcd34eb12a4e4822)). Do not rebuild it for this rollout.
+The job uses `ghcr.io/sveatlo/immich-partner-sync:0.2.1@sha256:a04cf89d09d4e0729c2ca70a55dadf542639b17425a121b460ef39a23ed24270` ([release source](https://github.com/sveatlo/immich-partner-sync/tree/05a84591b86b41fc8167547836ffd657ecc122df)). Both containers use this digest. The job selects each private album by its configured ID. The albums can have different names; neither needs to be called `Send`.
 
 ## Review before merge
 
 From the repository root, run `python3 hack/test-immich-partner-sync.py` with PyYAML and the pinned image and `python:3.12-slim` already in local Docker. It runs on loopback with synthetic config and keys, without pulling images. Expect both route summaries in the rehearsal and no HTTP from the three rejected startup cases. The script prints only case totals on success.
 
-Compare the reviewed commit (`HEAD` below) with `50915b17219ca1b5343c6e1c7425e318fa7bde68`. Use a private temporary directory and copy only tracked `.yaml` manifests. Use an inert domain instead of `hack/render.sh`, which decrypts domain values. This client-side render may fetch the public chart; the Helm wrapper skips only chart values schema validation for the synthetic domain. Do not share the raw renders.
+The checker expects a baseline from before partner sync was added. Compare the reviewed commit (`HEAD` below) with `50915b17219ca1b5343c6e1c7425e318fa7bde68`. Use a private temporary directory and copy only tracked `.yaml` manifests. Use an inert domain instead of `hack/render.sh`, which decrypts domain values. This client-side render may fetch the public chart; the Helm wrapper skips only chart values schema validation for the synthetic domain. Do not share the raw renders.
 
 ```bash
 (
