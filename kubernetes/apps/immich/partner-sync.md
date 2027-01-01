@@ -1,14 +1,14 @@
 # Immich Partner Sync rollout
 
-The `immich` app includes a NetworkPolicy and a suspended dry-run CronJob. Argo updates the Job template on merge. It does not start a Job or install the separately managed Secret. The job must not have Kubernetes API privileges or mount the Immich library.
+The `immich` app includes a NetworkPolicy, a suspended `--apply` CronJob, and a dedicated journal claim. Argo updates the template and creates the claim on merge. It does not run a Job or install the separately managed apply Secret. The job has no Kubernetes API token and does not mount the Immich library.
 
 The job uses `ghcr.io/sveatlo/immich-partner-sync:0.2.1@sha256:a04cf89d09d4e0729c2ca70a55dadf542639b17425a121b460ef39a23ed24270` ([release source](https://github.com/sveatlo/immich-partner-sync/tree/05a84591b86b41fc8167547836ffd657ecc122df)). Both containers use this digest. The job selects each private album by its configured ID. The albums can have different names; neither needs to be called `Send`.
 
 ## Review before merge
 
-From the repository root, run `python3 hack/test-immich-partner-sync.py` with PyYAML and the pinned image and `python:3.12-slim` already in local Docker. It runs on loopback with synthetic config and keys, without pulling images. Expect both route summaries in the rehearsal and no HTTP from the three rejected startup cases. The script prints only case totals on success.
+From the repository root, run `python3 hack/test-immich-partner-sync.py` with PyYAML and the pinned image and `python:3.12-slim` already in local Docker. It runs on loopback with synthetic config and keys, without pulling images. Expect both dry-run route summaries. The rehearsal overrides the final argument to `--dry-run` for the mock API and verifies that `--apply` without its journal volume fails before HTTP. The script prints only case totals on success.
 
-The checker expects a baseline from before partner sync was added. Compare the reviewed commit (`HEAD` below) with `50915b17219ca1b5343c6e1c7425e318fa7bde68`. Use a private temporary directory and copy only tracked `.yaml` manifests. Use an inert domain instead of `hack/render.sh`, which decrypts domain values. This client-side render may fetch the public chart; the Helm wrapper skips only chart values schema validation for the synthetic domain. Do not share the raw renders.
+Compare the reviewed commit (`HEAD` below) with the suspended dry-run deployment at `00cfa0e937f5824ff5fb38bf9581672cabf9170e`. Use a private temporary directory and copy only tracked `.yaml` manifests. Use an inert domain instead of `hack/render.sh`, which decrypts domain values. This client-side render may fetch the public chart; the Helm wrapper skips only chart values schema validation for the synthetic domain. Do not share the raw renders.
 
 ```bash
 (
@@ -42,51 +42,30 @@ PY
       return 1
     fi
   }
-  render 50915b17219ca1b5343c6e1c7425e318fa7bde68 before
+  render 00cfa0e937f5824ff5fb38bf9581672cabf9170e before
   render HEAD after
   python3 hack/check-immich-partner-sync.py "$work/before.yaml" "$work/after.yaml"
 )
 ```
 
-The checker must accept exactly the two additions and reject changes to existing resources. The rendered init command must match the standalone CronJob command used by the local rehearsal. This check does not establish live policy enforcement.
+The only render changes should be the CronJob and one new PVC. The NetworkPolicy, server, and library storage stay unchanged.
 
-## Gate A: Prove isolation before installing credentials
+## Before the first real sync
 
-- Confirm Argo synced only the reviewed delta and that the CronJob is suspended with no active Jobs, including manual ones. Check the `immich-server` Service, its endpoints and server pod labels, DNS endpoints and labels, and the job label `app.kubernetes.io/name: immich-partner-sync` against the policy.
-- Review who can read Secrets, create pods or inspect logs in the shared `immich` namespace. Independently verify each account's dry-run grants: `user.read`, `album.read`, `asset.read`, and nothing else. Never grant `asset.delete`, even for apply.
-- Flannel VXLAN alone does not enforce NetworkPolicy. Obtain separate approval for a short-lived credential-free probe pod with the job label and no service-account token. From that pod, verify DNS and HTTP to the intended Service on port `2283`. A controlled off-policy endpoint must be reachable from an otherwise comparable unselected control pod and unreachable from the selected pod. Check overlapping policies (allow rules are additive) and node traffic exceptions. Remove the probe and control pods. If enforcement is not demonstrated, stop before installing keys. Approval for internal HTTP is not approval to bypass isolation.
+1. Confirm Argo is synced, the CronJob is suspended, and there are no active sync Jobs or pending, running, or terminating sync Pods. Check that the job still targets the expected Immich Service. NetworkPolicy enforcement on Cubie has not been demonstrated; do not rely on the policy to isolate the credentials.
+2. Confirm `immich-partner-sync-journal` is Bound to a PV with the `Retain` reclaim policy and a matching claim UID. Record that UID. The claim uses NFS at the operator's direction. [SQLite's NFS guidance](https://www.sqlite.org/useovernet.html) describes failures involving locking and durable writes; rollback-journal mode is not a guarantee. Before exposing credentials, check file permissions, write/sync/remount, and exclusive lock behavior on the actual claim using the job UID/GID `65532:65532`. Test with a disposable probe file, not `delivery.sqlite`. Do not loosen permissions on a shared NFS export to make this work.
+3. Create and install a separate Opaque Secret named `immich-partner-sync-apply-keys` in `immich`. Use the same six field names and account/album bindings as the dry-run Secret. Use a new key from each account with `user.read`, `album.read`, `asset.read`, `asset.download`, `asset.edit.get`, `asset.upload`, `asset.view`, and `albumAsset.delete`. Do not grant `asset.delete`. Use the repository's SOPS workflow if storing the Secret in Git. Do not print the keys or change the Secret while any sync Pod is active.
+4. Review both queues. The real Job processes every eligible item in both directions. Create one supervised Job while the CronJob remains suspended. `Forbid` does not serialize manual Jobs.
 
-Record the synced revision, checks and pass/fail results without logs, private addresses, account identifiers or credentials.
+   ```bash
+   kubectl -n immich create job partner-sync-apply-$(date +%s) --from=cronjob/immich-partner-sync
+   ```
 
-## Gate B: One supervised dry-run
+5. Check both directions: recipient copies are independent, sender originals remain in the library, and cleanup removed only successfully delivered album entries. The first run should initialize the journal on the PVC. Treat subsequent journal errors or unexpected initialization as a stop condition. Preserve the journal and reconcile any uncertain transfers before retrying. Do not publish raw logs.
 
-Obtain explicit authorization to install the live Secret and to use both accounts for one supervised dry-run. Verify the cluster context and `immich` namespace, each key's grants, and that each binding is to its account's private, owned Send album. Do not change the Secret while any Job is active: the ID and key projections can refresh at different times. Do not print the Secret.
+## Enable scheduling
 
-If the reviewed Secret is not already provisioned, the authorized operator applies only its encrypted file. Stop if installation fails.
-
-```bash
-APP=kubernetes/apps/immich
-KEYS=$APP/config/immich-partner-sync-keys.yaml.sops
-hack/apply-secret.sh "$KEYS"
-```
-
-Confirm again that the CronJob is suspended and there are no active Jobs, then create one manual Job. `Forbid` does not serialize manual Jobs.
-
-```bash
-kubectl -n immich create job partner-sync-check-$(date +%s) --from=cronjob/immich-partner-sync
-```
-
-Inspect results privately: raw logs include asset IDs. Require Job completion, one summary for each direction, expected candidate and blocked counts, no skipped routes or errors, no album membership or library changes, and no journal. A candidate has not passed the media checks required for delivery. Record the approvals and the outcome without raw logs or identifiers. Leave scheduling suspended. On failure, stop and inspect before rerunning.
-
-## Gate C: Approve apply and scheduling separately
-
-This rollout adds no PVC, `--apply`, or unsuspension. Before a live apply, rehearse delivery and recovery on isolated disposable accounts. Review the storage and apply changes separately from scheduling.
-
-1. Provision a dedicated durable local POSIX directory owned by UID/GID `65532` with mode `0700`. Verify locks and persistence on the selected node. Use a prebound `1Gi` `ReadWriteOnce` PV/PVC pair with a retained PV, node affinity, empty storage class, `claimRef.namespace: immich`, and Argo `Prune=false,Delete=false` protection. Verify the actual PV/PVC binding, including the claim UID; Argo ignores PVC `spec.volumeName` and `spec.storageClassName`. Do not use NFS or the Immich library.
-2. Add `journal_path: /var/lib/immich-partner-sync/delivery.sqlite` to the init-generated JSON and mount the persistent volume at `/var/lib/immich-partner-sync`. Keep the `900`-second upload admission budget and `1200`-second Job deadline. Use separate apply keys: retain the three read grants and add only `asset.download`, `asset.edit.get`, `asset.upload`, `asset.view`, and `albumAsset.delete` to each account. No `asset.delete`.
-3. Drill an interrupted apply with an uncertain receipt. Leave scheduling suspended, preserve the original journal and binding, and reconcile the uncertain transfer before retrying. Before restarting an existing installation, reject a missing or empty journal or an unexpected claim UID. If `journal: initialized new delivery history` appears unexpectedly, stop and check for transfers that may already have run. The CLI can initialize an empty journal when it starts new history; do not rely on it to detect loss.
-4. Obtain approval for one supervised manual apply. It processes **both entire eligible queues**. Review both inputs before launch. Afterward, verify the recipient copies are independent, sender originals remain in their libraries, and cleanup removed only Send album membership. Keep the rehearsal results, private binding and journal checks, and transfer checks as evidence for the apply decision. Record approval and pass/fail separately from any private evidence.
-5. Enable scheduling only with separate approval and a separate PR after supervised apply and recovery checks pass. Unsuspending can start a missed run immediately. Verify no active manual or scheduled Job before that change.
+Keep the schedule suspended until the supervised apply passes and the same journal is present on the same bound claim. Check recovery after an interrupted transfer on disposable accounts before switching on the recurring job. Enable scheduling in a separate PR. Unsuspending can immediately run a missed schedule; confirm no manual Job is active.
 
 ## Rollback
 
@@ -96,7 +75,7 @@ Confirm that all manual and scheduled sync Jobs have finished and their pods hav
 
 Preserve the journal and bindings. Never retry by replacing the journal, deleting recipient assets, or restoring stale history.
 
-For the initial dry-run rollout, revert only the added CronJob and NetworkPolicy and their Kustomize references through Git. Withdraw the separately managed Secret with separate approval.
+To return to dry-run, restore the dry-run template and its separate Secret reference through Git. Keep the claim and journal. `Retain` and the Argo prune/delete settings do not replace a tested backup.
 
 ## References
 
