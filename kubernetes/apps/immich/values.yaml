@@ -2,7 +2,7 @@
 immich:
   persistence:
     library:
-      existingClaim: immich-library
+      existingClaim: immich-library-tank
 
 controllers:
   main:
