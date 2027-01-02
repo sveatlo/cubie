@@ -18,8 +18,8 @@ SERVER_LABELS = {
     "app.kubernetes.io/name": "server",
 }
 IMAGE = (
-    "ghcr.io/sveatlo/immich-partner-sync:0.2.3@sha256:"
-    "94ca3cc6ceb51841d79d65415e549f32054fd5b6d56b781a3777fee011fb87ce"
+    "ghcr.io/sveatlo/immich-partner-sync:0.2.4@sha256:"
+    "32a62ef3533713b2353911208baca5b7b27d112e2e847428dfca7a0a7a20ab52"
 )
 CONFIG = "/etc/immich-partner-sync"
 CREDENTIALS = "/run/secrets/immich-partner-sync"

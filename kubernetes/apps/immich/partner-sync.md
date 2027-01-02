@@ -2,13 +2,13 @@
 
 The `immich` app includes a NetworkPolicy, an enabled `--apply` CronJob, and a dedicated journal claim. On merge, Argo creates the claim and enables real sync every five minutes. A missed run can start immediately. Argo does not install the existing, separately managed `immich-partner-sync-keys` Secret. The job has no Kubernetes API token and does not mount the Immich library.
 
-The job uses `ghcr.io/sveatlo/immich-partner-sync:0.2.3@sha256:94ca3cc6ceb51841d79d65415e549f32054fd5b6d56b781a3777fee011fb87ce` ([release source](https://github.com/sveatlo/immich-partner-sync/tree/1aa0d700803987aca1a312368e6bc3ae85468119)). Both containers use this digest. The job selects each private album by its configured ID. The albums can have different names; neither needs to be called `Send`.
+The job uses `ghcr.io/sveatlo/immich-partner-sync:0.2.4@sha256:32a62ef3533713b2353911208baca5b7b27d112e2e847428dfca7a0a7a20ab52` ([release notes](https://github.com/sveatlo/immich-partner-sync/releases/tag/v0.2.4)). Both containers use this digest. The job selects each private album by its configured ID. The albums can have different names; neither needs to be called `Send`.
 
 ## Review before merge
 
 From the repository root, run `python3 hack/test-immich-partner-sync.py` with PyYAML and the pinned image and `python:3.12-slim` already in local Docker. It runs on loopback with synthetic config and keys, without pulling images. The rehearsal checks both dry-run route summaries, rejection of apply without its journal mount, and initialization and reopening of a journal on a local Docker bind mount. It does not test NFS. The script prints only case totals on success.
 
-Compare the reviewed commit (`HEAD` below) with its base on `master`. For this image update the base is `34180dbc60d378cecd3fba4215a59a70dfe2c42d`. Use a private temporary directory and copy only tracked `.yaml` manifests. Use an inert domain instead of `hack/render.sh`, which decrypts domain values. This client-side render may fetch the public chart; the Helm wrapper skips only chart values schema validation for the synthetic domain. Do not share the raw renders.
+Compare the reviewed commit (`HEAD` below) with its base on `master`. For this image update the base is `12df7ac24428ed93067258f6555ba758442135a8`. Use a private temporary directory and copy only tracked `.yaml` manifests. Use an inert domain instead of `hack/render.sh`, which decrypts domain values. This client-side render may fetch the public chart; the Helm wrapper skips only chart values schema validation for the synthetic domain. Do not share the raw renders.
 
 ```bash
 (
@@ -42,7 +42,7 @@ PY
       return 1
     fi
   }
-  render 34180dbc60d378cecd3fba4215a59a70dfe2c42d before
+  render 12df7ac24428ed93067258f6555ba758442135a8 before
   render HEAD after
   python3 hack/check-immich-partner-sync.py "$work/before.yaml" "$work/after.yaml"
 )
@@ -53,7 +53,7 @@ Only the `configure` and `sync` images may change. The checker rejects changes t
 ## Go live
 
 1. Review both private album bindings and both queues before merging. The job processes every eligible item in both directions. NetworkPolicy enforcement on Cubie has not been demonstrated.
-2. Confirm the existing `immich-partner-sync-keys` Secret in `immich` has both account/album bindings. Both Immich keys need `user.read`, `album.read`, `asset.read`, `asset.download`, `asset.edit.get`, `asset.upload`, `asset.view`, and `albumAsset.delete`. Do not grant `asset.delete`. The dry-run only verifies read access.
+2. Confirm the existing `immich-partner-sync-keys` Secret in `immich` has both account/album bindings. Both Immich keys need `user.read`, `album.read`, `asset.read`, `asset.download`, `asset.edit.get`, `asset.upload`, `asset.view`, and `albumAsset.delete`. Do not grant `asset.delete`. The dry-run only verifies read access. Tagging newly delivered copies is optional and needs `tag.create` and `tag.asset` on the recipient key. Missing tag scopes do not block delivery.
 3. After merge, check that Argo synced the reviewed revision and the journal claim is Bound to a retained PV with a matching claim UID. Record that UID. The claim uses NFS at the operator's direction. [SQLite's NFS guidance](https://www.sqlite.org/useovernet.html) describes locking and durable-write failures; rollback-journal mode is not a guarantee.
 4. Watch the first scheduled Job. Do not start a parallel manual Job: `Forbid` only serializes scheduled Jobs. Verify receipt in both directions and confirm sender originals remain in the library. Successful cleanup removes only delivered items from the outgoing albums. The first run should initialize the journal. Suspend the CronJob if a later run reports journal errors or unexpected initialization; keep the original claim and reconcile uncertain deliveries before retrying. Do not publish raw logs.
 
