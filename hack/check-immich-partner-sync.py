@@ -18,8 +18,8 @@ SERVER_LABELS = {
     "app.kubernetes.io/name": "server",
 }
 IMAGE = (
-    "ghcr.io/sveatlo/immich-partner-sync:0.2.2@sha256:"
-    "ea013e720c93a5e49bb5d675b706313f4ed9240ce1bf9ea316ca274518146c55"
+    "ghcr.io/sveatlo/immich-partner-sync:0.2.3@sha256:"
+    "94ca3cc6ceb51841d79d65415e549f32054fd5b6d56b781a3777fee011fb87ce"
 )
 CONFIG = "/etc/immich-partner-sync"
 CREDENTIALS = "/run/secrets/immich-partner-sync"
@@ -181,10 +181,11 @@ def main():
         return "arguments"
     try:
         before, after = map(index, sys.argv[1:])
-        assert CRONJOB in before and before[CRONJOB]["spec"]["suspend"] is True, "baseline_cronjob"
-        assert all(k in after and same_yaml(after[k], v) for k, v in before.items()
-                   if k != CRONJOB), "unchanged_resources"
-        assert after.keys() - before.keys() == {JOURNAL_PVC}, "new_resources"
+        pod = before[CRONJOB]["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+        for container in pod["initContainers"] + pod["containers"]:
+            container["image"] = IMAGE
+        assert before.keys() == after.keys(), "resource_set"
+        assert all(same_yaml(after[k], v) for k, v in before.items()), "image_only_update"
         assert same_yaml(after[JOURNAL_PVC], {
             "apiVersion": "v1",
             "kind": "PersistentVolumeClaim",
